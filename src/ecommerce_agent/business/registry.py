@@ -27,7 +27,7 @@ def business_module_catalog() -> list[BusinessModule]:
             status="available",
             responsibilities=["SPU/SKU 主数据", "渠道商品映射", "商品事实与版本"],
             boundaries=["不直接发布渠道商品", "外部事实必须经连接器进入"],
-            agent_tools=["get_product_facts"],
+            agent_tools=["search_products", "get_product_facts"],
         ),
         BusinessModule(
             module_id="orders",
@@ -84,12 +84,50 @@ def business_module_catalog() -> list[BusinessModule]:
             agent_tools=["get_profit_reconciliation"],
         ),
         BusinessModule(
+            module_id="ops_assistant",
+            display_name="运营辅助与文案",
+            status="available",
+            responsibilities=[
+                "CSV/JSON 与表单运营数据解析",
+                "多风格营销文案小批量生成",
+                "趋势分析与优化建议报告",
+            ],
+            boundaries=[
+                "统计数值由代码计算，模型不得修改",
+                "候选文案必须人工审核后才能发布",
+                "只输出解读与建议，不执行预算、价格或库存变更",
+            ],
+            agent_tools=[],
+        ),
+        BusinessModule(
             module_id="metrics",
             display_name="经营指标",
             status="available",
             responsibilities=["指标定义", "数据水位", "异常检测和证据"],
             boundaries=["模型不得直接拼接 SQL", "数据质量失败时不输出经营结论"],
             agent_tools=["get_business_metric"],
+        ),
+        BusinessModule(
+            module_id="traffic_lab",
+            display_name="商品流量实验室",
+            status="available",
+            responsibilities=["版本与流量观测", "实验分析证据", "假设与反证"],
+            boundaries=[
+                "Agent 只读已固化分析，不重算统计",
+                "不宣称平台权重，不自动发布、换图、改标题或投放",
+            ],
+            agent_tools=["get_listing_traffic_insights"],
+        ),
+        BusinessModule(
+            module_id="forecasting",
+            display_name="需求预测与库存计划",
+            status="available",
+            responsibilities=["日需求事实", "区间预测与回测", "确定性库存风险与建议"],
+            boundaries=[
+                "Agent 只读已固化 run 与 plan，不重算预测或补货量",
+                "只输出 advisory 建议，不创建采购单、不付款、不调整库存",
+            ],
+            agent_tools=["get_demand_forecast", "get_inventory_plan"],
         ),
         BusinessModule(
             module_id="customer_service",

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yunpai-ecommerce-agent"
-version = "0.23.0"
+version = "0.30.0"
 description = "Lightweight modular ecommerce operations agent with LangGraph, typed tools, RAG, and virtual connectors"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -35,7 +35,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-ecommerce_agent = ["fixtures/*.json"]
+ecommerce_agent = ["fixtures/*.json", "fixtures/prompt_templates.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

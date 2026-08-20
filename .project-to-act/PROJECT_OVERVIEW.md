@@ -1,6 +1,7 @@
 # 项目总览
 
-> 每次新工作会话默认只读取本文件。首次维护时补充真实信息；路线变化后立即同步。
+> 本文件只保存稳定的项目边界和架构决策。执行进度、工时、日期和阻塞动态仅在
+> 负责人工作台网页维护。
 
 ## 基本信息
 
@@ -9,15 +10,17 @@
 - 代码仓库：`https://github.com/redmaplewww/yunpai-ecommerce-agent`（public）
 - 项目负责人：云湃一体机项目组
 - 风险等级：T3；顾客会话、订单上下文和平台凭证可能涉及个人信息或敏感业务数据
-- 当前阶段：0.22.6 管理后台响应式视觉优化候选
-- 当前状态：schema v22 已为会话建立 `api/channel/simulation/evaluation` 来源分类，后台默认运营视图排除虚拟验收和评测会话；智能客服页的对话测试直接调用默认关闭、仅回环可用的本机测试 API，不再要求客户端 ID/主体/密钥，复用实际客服调用链路并将会话固定标记为 simulation，因此可展示实际回答/来源而不污染运营数据或触发外部渠道；正式 `/v1/chat` 客户认证保持不变；0.22.2 数据隔离、0.22.1 场景证据、0.22.0 关联虚拟店铺、0.21.0 自动派单及更早的竞品、渠道、可信上下文、SOP、可靠发送和灾备保持通过；营销/利润尚未实现，真实客户标注集、真实模型/渠道、合法竞品来源、客服主管排班与 SLA 签收、长稳、容量、安全和异机灾备 Gate 继续推进
-- 最后更新：2026-07-23
 
 ## 项目目标
 
 - 首先建立可实际签约、申请、授权、联调和验收的电商连接能力：依法访问店铺后台数据，接收并回复客服消息，支持人工随时接管，并将结果回写原平台。
 - 在真实连接和数据闭环稳定后，再把现有 Agent 安全基线接入渠道，逐步扩展知识、SOP、低风险业务执行、质检/VOC 和经营任务闭环。
 - 在真实平台暂不可用时，使用显式 `virtual=true` 的连接器建立稳定契约，优先开发仓储、竞品、商品、订单、指标、营销和利润等模块化经营能力。
+
+## 当前焦点
+
+当前执行焦点、负责人、排期和阻塞只在负责人工作台网页维护；本地稳定任务边界见
+`docs/tasks/`，不得从本节推断实时状态。
 
 ## 范围
 
@@ -37,6 +40,14 @@
 - V1 自动执行退款、赔付、改价、采购、付款等高风险动作。
 - 自进化自动修改代码、权限、风险规则、系统 Prompt 或模型权重。
 - 在单机 V1 中提前拆微服务或引入复杂分布式基础设施。
+
+## 当前焦点
+
+- 真实业务主线仍是合法平台资质、授权数据、客服消息闭环和人工接管；本地展示数据不能替代真实接入验收。
+- 本机演示统一使用显式 `virtual=true` 的版本化 fixture，并通过 `yunpai-agent simulate-store` 调用公开领域服务幂等装载，不直接插表，也不触发真实渠道外发。
+- 展示数据持久化在 `Settings.data_dir`。未设置 `DATA_DIR` 时，从仓库根目录启动会使用 `./data`；保留该目录即可跨重启继续查看，数据库为空时重新运行 `simulate-store` 可恢复展示数据。
+- 后台经营总览默认使用 `operational` 范围；虚拟会话和指标必须显式切换到“虚拟展示”，避免混入真实运营口径。
+- 实时任务、阻塞、工时和排期仍以负责人工作台网页为唯一来源，本文件不复制可变状态。
 
 ## 技术路线与关键约束
 
@@ -91,19 +102,19 @@
 | D-031 | 场景验收必须分离运行前定义与运行后证据 | 只有计数和布尔摘要无法复核实际调用；页面自动运行又会在浏览时创建虚拟会话和任务 | `simulation-evidence-v1` 固定 `input/expected/assertions/output`，保留 `detail` 兼容；后台先展示定义，只有管理员明确点击才运行并显示真实输出 |
 | D-032 | 管理员免登录仅作为显式本机联调开关 | 本机连续开发时重复输入管理员凭据影响效率，但关闭整个认证或允许外网访问会扩大管理面风险 | `ADMIN_AUTH_REQUIRED` 默认 `true`；设为 `false` 时管理 API 只接受回环客户端，CLI 拒绝非回环监听，客户侧 `AUTH_REQUIRED` 保持独立 |
 | D-033 | 运营看板默认只看真实运营来源，虚拟/评测必须显式切换 | 场景验收和评测会产生会话、指标、人工任务和派单 job；混入默认看板会误导业务判断 | schema v22 会话来源分类；默认 `operational` 排除 simulation/evaluation；后台提供 `simulation/evaluation/all` 切换并显示来源标签和引用 |
-
-## 当前焦点
-
-- 下一里程碑：把 0.21.0 值守排班/自动派单、0.19.0 人工接管和 0.18.0 评测中心接入首个客户确认脱敏的多轮标注集，以客服主管确认的组织、周期/节假日班次、技能、队列/SLA 和真实模型/知识/SOP/事实版本建立基线；随后接入合法竞品/口碑源和真实渠道 shadow/assist，补齐 24/72 小时长稳、异机恢复和生产停止证据
-- 当前工作重点：客户评测数据导入、业务标注、周期排班/技能/队列/SLA 校准、F-102/F-113/F-117/F-115/F-206 及真实渠道 Gate；用真实店铺 shadow/assist 验证持久任务、自动派单、人工接管和零副作用；后台继续沿用 0.22.6 数据范围隔离、无密钥本机顾客直测和真实模型测试入口，并保持受限容器和响应式阅读边界，避免虚拟/评测污染运营指标或长列表破坏操作布局；F-105 待真实业务工具与平台读回验证；F-112 继续补语义能力，F-308/F-309 保持模块化规划
-- 主要阻塞：真实淘宝与 ERP 权限、合法竞品/口碑数据源、客户同款标注集、固定真实模型基线、首个客户数据字典和利润指标口径尚未取得；本地虚拟链路和版本化评测实现不受阻塞
+| D-034 | 确定性代码不做语义路由，关键词与前置分类只作信号 | 关键词规则、分类标签和分数阈值把分类误差固化成路由误差，模型失去纠错机会；D-010 只约束了拓扑，节点内部同类问题在 2026-08-07 审计中大量确认 | 硬边界仅限安全与可执行性校验；规则/分类输出进 prompt、检索加权与风险标记；gate 只因可验证执行失败向保守方向降级；快速路径仅限已审核且完全匹配内容；细则见 CONTRIBUTING 第 10 节与 `docs/AUDIT_ROUTING_EVOLVABILITY_20260807.md` |
+| D-035 | 共享事实单一权威源，测试只断言自身增量 | 计数全等、全量快照和版本精确比对把「当前状态」写成永久不变量，正常新增即挂；同一事实手抄多处已产生真实缺陷（`_validate_schema` 重复键）与大面积文档腐烂 | 枚举/版本/清单单点定义，副本须交叉校验或生成；测试用成员与下界断言，不断言他人不存在；版本化字段必须有读侧；现行文档引用权威源而非写死数字；细则见 CONTRIBUTING 第 11 节 |
+| D-037 | Traffic Lab 流量点直接绑定不可变 listing revision，来源身份为 `(tenant_id, connector_id, source_id)` | 仅按 SKU/时间回推 revision 会产生归属歧义；仅按 tenant/native source ID 决胜会让不同 connector 冲突或覆盖 | schema v32 accepted/quarantine 均使用三元唯一键并只在同一三元身份间互斥；accepted connector 从不可变 revision 推导并校验显式身份；历史 quarantine 只从冻结 payload 读取 connector，缺失进入显式 `legacy_unscoped`，新写与分析均禁止该隔离身份；source ID 原文和 store scope 不参与身份改写；缺失/未知/歧义/越界归属仍不进入分析 |
+| D-038 | 虚拟推流 ground truth 只存在于 Connector 私有 fixture 生成边界 | 若隐藏权重或预期方向进入 PullRecord、数据库或 Traffic Lab 公共包，后续分析会读取答案而不是从观测恢复方向 | `VirtualTaobaoConnector` 只返回 revision、指标和稳定变更回执；隐藏输入是私有生成函数的局部状态，不作为对象属性、公共导出或持久字段；Traffic Lab importer 只消费标准 `PullRecord` |
+| D-039 | Forecast Eval oracle 与生产预测输入物理分段并审计实际字段 | 若期望类型、方向或阈值在 forecast/plan 调用前混入 observation，评测会变成答案泄漏；只声明“未使用”又不可证伪 | scenario runner 只接收 synthetic input，生产 `ForecastRunService` / `InventoryPlanningService` 完成后才读取独立 oracle；报告记录实际 service/engine/reader/policy 字段、输入 digest 与 oracle overlap，任一 overlap 或未登记调用字段使 Gate 失败；存在非零回测误差时，P80/P95 宽度塌缩为零也必须失败 |
+| D-040 | Switchback 与店铺经营日使用版本化店铺业务日历，缺配置 fail closed | UTC 与店铺本地日期/星期会给出相反质量门；import 时区、服务器时区和 Forecast 全局时区都不是店铺事实 | schema v32 权威记录按 `(tenant_id, store_id)` 保存 IANA timezone、record version、effective time 与审计主体；实验创建时固化 calendar ID/version/timezone/policy；窗口仍存 UTC，hour/date/weekday 用 `ZoneInfo` 转换，duration 保持绝对时间；缺记录拒绝创建，旧实验缺证据分析 blocked；simulate-store 显式写入 fixture timezone，不提供请求覆盖或任何时区回退 |
 
 ## 按需读取索引
 
 | 当前任务 | 追加读取 |
 |---|---|
-| 规划、实施、阻塞处理 | `PROJECT_PROGRESS.md` |
-| 新增、修改、删除功能 | `PROJECT_FEATURES.md`；实施时同时读进度 |
+| 任务范围与执行要求 | `docs/tasks/`；实时状态看负责人工作台网页 |
+| 新增、修改、删除功能 | `PROJECT_FEATURES.md` |
 | 版本号、发布、升级、兼容性 | `PROJECT_VERSIONS.md` |
 | 测试、交付、完成声明 | `PROJECT_ACCEPTANCE.md` |
 | 跨领域路线变更或一致性审计 | 全部文件 |
@@ -115,6 +126,10 @@
 - 2026-07-23：0.22.5 将 GLM Coding Plan 作为显式本机测试模型接入原后台顾客测试页面，使用标准 Chat Completions 非流式请求。修复 SSE 读取超时和模型将空容器输出为 null 导致的结构化决策校验失败；页面实测得到真实模型回答，审计轨迹为 `deliberate:model:answer -> generate:model -> verify:passed`。密钥仅由进程环境提供。226 项全量测试通过。证据 E-20260723-003；生产 Gate 不豁免。
 
 按时间倒序追加：日期、决定、原因、影响、确认来源。
+
+- 2026-08-13：F-322 已在未提交 worktree 实施 schema v32。D-040 新增单一版本化店铺业务日历服务，实验固化证据，switchback 使用 IANA 本地 hour/date/weekday，缺配置与 legacy 缺证据 fail closed；D19 改用 fixture 声明店铺并由 simulate-store 写入该店日历。D-037 accepted/quarantine 改为 `(tenant, connector, source_id)`，accepted 由 revision 校验/推导 connector，legacy quarantine 缺 connector 进入 `legacy_unscoped` 且分析显式排除；迁移逐项校验 count/hash/version/FK/双态冲突。日历旧实现红测 `8 failed`，三元身份旧实现红测 `5 failed, 1 passed`；修复后新契约 `16 passed`、Traffic 相邻 `74 passed`、迁移/灾备 `48 passed`、规定 14 文件加 provenance `135 passed`，静态检查与台账校验见 E-20260813-018。未运行仓库全量、真实数据或长稳，不构成生产放行。
+
+- 2026-08-13：产品裁定两项 M5-R 契约，实现尚未开始。Switchback 采用版本化店铺业务日历（D-040），缺配置 fail closed，否决每实验显式时区与正式 UTC 日历。D-037 身份键裁定改为 `(tenant_id, connector_id, source_id)`，缺 connector 的历史隔离行进入 `legacy_unscoped` 且禁止分析，否决 canonical 字符串命名空间与“Connector 自称 tenant-global”。schema 使用 **v32**：origin PR #11 已占用 v31（统筹 Agent 会话表）；PR #12 不新增 schema。本决策只锁定契约与占号，不把日历或三元身份写成已落地。来源：用户确认选择 A/A，并要求按最新 PR 占号改用 v32；详见 `docs/M5R_TRAFFIC_LAB_PENDING_DECISIONS_20260813.md` 与 `docs/tasks/M5R_TRAFFIC_LAB_V32_CODEX_HANDOFF.md`。
 
 - 2026-07-22：0.22.2 将后台客服与派单数据默认收敛到真实运营范围。schema v22 为 sessions 增加来源分类和来源引用，后台默认 `operational` 排除 simulation/evaluation，同时允许显式切换模拟、评测和全部数据；智能客服详情显示来源标签、Mock 模型状态、决策模式、工具、上下文和轨迹。最终 221 项全量测试、20/20 安全评测、compileall/JS、8104 health/ready、HTTP 场景 13/13 和 Edge 页面通过；生产 Gate 不豁免。证据 E-20260722-011。
 

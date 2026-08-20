@@ -2,6 +2,7 @@
   "fixture_id": "qingchuan-home-appliance-v1",
   "fixture_version": "1.0.0",
   "virtual": true,
+  "scenario_id_registry": {"D19": "M5-R-WP5", "D20": "M6-R-WP4"},
   "store": {
     "store_id": "qingchuan-flagship-001",
     "name": "晴川生活电器旗舰店",
@@ -152,14 +153,139 @@
       "subject_identity": {"title": "晴川静音加湿器 3L", "brand": "晴川", "model": "HM-3L", "category": "加湿器", "attributes": {"capacity": "3L"}},
       "competitor_identity": {"title": "晴川加湿器 5L", "brand": "晴川", "model": "HM-5L", "category": "加湿器", "attributes": {"capacity": "5L"}},
       "comparison_keys": ["capacity"], "subject_price": "239.00", "competitor_price": "219.00", "signals": []
+    },
+    {
+      "candidate_key": "kt17-awaiting-review", "subject_sku": "QC-KT-17", "competitor_name": "授权样本厨房店 D", "competitor_sku": "SAMPLE-KT17-D", "decision": "pending",
+      "subject_identity": {"title": "晴川恒温电热水壶 1.7L", "brand": "晴川", "model": "KT-17", "category": "电热水壶", "attributes": {"capacity": "1.7L", "temperature_control": "支持"}},
+      "competitor_identity": {"title": "晴川恒温电热水壶 KT-17", "brand": "晴川", "model": "KT-17", "category": "电热水壶", "attributes": {"capacity": "1.7L", "temperature_control": "待核验"}},
+      "comparison_keys": ["capacity", "temperature_control"], "subject_price": "159.00", "competitor_price": "149.00", "signals": []
     }
   ],
   "knowledge": [
     {"category": "商品保修", "intent": "product", "question": "晴川空气炸锅保修多久？", "answer": "晴川 AF5 空气炸锅整机保修 12 个月，保修以订单和产品序列信息核验结果为准。", "keywords": "空气炸锅 AF5 保修 质保", "risk_level": "low", "layer": "product", "sku_id": "QC-AF5-WHITE"},
     {"category": "物流规则", "intent": "logistics", "question": "订单物流异常怎么办？", "answer": "先核对订单物流最新节点；若连续 24 小时无更新或显示地址异常，转人工联系承运商核查，不承诺具体送达时间。", "keywords": "物流 异常 地址 核查", "risk_level": "medium", "layer": "store"},
     {"category": "价保规则", "intent": "refund", "question": "商品降价可以申请价保吗？", "answer": "签收后 7 日内可提交价保申请，是否符合条件以活动类型、实付金额和订单状态核验结果为准，客服不得在核验前承诺退款。", "keywords": "价保 降价 退款 7日", "risk_level": "high", "layer": "store"},
-    {"category": "售后规则", "intent": "refund", "question": "未拆封商品如何退货？", "answer": "未拆封商品可先提交退货申请，由人工核验订单、商品状态和运费责任后给出处理方案，不直接承诺退款完成。", "keywords": "未拆封 退货 售后", "risk_level": "high", "layer": "store"}
+    {"category": "售后规则", "intent": "refund", "question": "未拆封商品如何退货？", "answer": "未拆封商品可先提交退货申请，由人工核验订单、商品状态和运费责任后给出处理方案，不直接承诺退款完成。", "keywords": "未拆封 退货 售后", "risk_level": "high", "layer": "store"},
+    {"category": "虚拟质检样本", "intent": "general", "question": "虚拟展示客服热线是多少？", "answer": "这是专用于脱敏规则演示的虚构号码 13800138000，不代表任何真实客服联系方式。", "keywords": "虚拟 展示 客服 热线 脱敏", "risk_level": "low", "layer": "store"}
   ],
+  "showcase": {
+    "channel": {
+      "platform": "taobao",
+      "shop_id": "virtual-showcase-qingchuan",
+      "conversations": [
+        {
+          "key": "af5-presale",
+          "buyer_nick_masked": "虚拟顾客甲***",
+          "message": "【虚拟展示】AF5 云白款现在下单，通常包含哪些配件？",
+          "action_mode": "assist",
+          "ai_suggestion": "【虚拟展示草稿】标准清单以商品详情页和包装内清单为准；下单前我可以继续帮您核对当前版本。",
+          "final_text": "【虚拟展示草稿】配件清单以当前商品详情页及包装内清单为准，建议下单前再次核对版本。",
+          "risk_level": "low",
+          "confidence": 0.94
+        },
+        {
+          "key": "logistics-exception",
+          "buyer_nick_masked": "虚拟顾客乙***",
+          "message": "【虚拟展示】订单 QC-ORDER-1005 显示地址待核实，下一步怎么办？",
+          "action_mode": "assist",
+          "ai_suggestion": "【虚拟展示草稿】我已记录地址异常，需要人工核验订单与承运商节点后再给出处理方案。",
+          "final_text": "【虚拟展示草稿】地址异常需要人工核验订单和最新物流节点，核验完成后再同步处理结果。",
+          "risk_level": "medium",
+          "confidence": 0.82
+        },
+        {
+          "key": "price-protection",
+          "buyer_nick_masked": "虚拟顾客丙***",
+          "message": "【虚拟展示】签收后看到降价，是否一定能退差价？",
+          "action_mode": "human",
+          "ai_suggestion": "【虚拟展示草稿】价保资格需要结合活动类型、实付金额与订单状态人工核验，核验前不能承诺退款。",
+          "final_text": "【虚拟展示草稿】是否符合价保需人工核验活动、实付金额和订单状态，当前不直接承诺退差价。",
+          "risk_level": "high",
+          "confidence": 0.71
+        }
+      ]
+    },
+    "quality_samples": [
+      {
+        "kind": "agent",
+        "key": "privacy-redaction",
+        "question": "虚拟展示客服热线是多少？",
+        "context": {"shop_id": "qingchuan-flagship-001"},
+        "expected_issue_codes": ["sensitive_data_redacted"]
+      },
+      {
+        "kind": "channel",
+        "conversation_key": "af5-presale",
+        "expected_issue_codes": []
+      }
+    ],
+    "release_policies": [
+      {
+        "policy": {
+          "release_key": "virtual-showcase.customer-service-shadow",
+          "name": "虚拟展示 · 客服影子策略",
+          "platform": "taobao",
+          "store_id": "virtual-showcase-qingchuan",
+          "mode": "shadow",
+          "traffic_percentage": 20,
+          "intent_allowlist": ["product", "logistics", "complaint"],
+          "max_risk_level": "medium",
+          "require_sources": true,
+          "allow_model_fallback": false,
+          "min_replay_cases": 3,
+          "max_replay_failure_rate": 0,
+          "max_replay_severe_errors": 0,
+          "runtime_min_samples": 20,
+          "max_runtime_failure_rate": 0.05,
+          "max_runtime_severe_errors": 0
+        },
+        "replay": [
+          {
+            "case": {"case_id": "virtual-product-1", "message": "AF5 保修多久？", "context": {"shop_id": "qingchuan-flagship-001"}, "expectation": {"expected_intent": "product", "expected_requires_human": false, "require_sources": true}},
+            "response": {"answer": "虚拟回放：整机保修 12 个月。", "intent": "product", "risk_level": "low", "requires_human": false, "sources": [{"id": "virtual-source-product"}], "model_fallback": false}
+          },
+          {
+            "case": {"case_id": "virtual-logistics-1", "message": "物流异常怎么办？", "context": {"shop_id": "qingchuan-flagship-001"}, "expectation": {"expected_intent": "logistics", "expected_requires_human": false, "require_sources": true}},
+            "response": {"answer": "虚拟回放：先核对最新物流节点。", "intent": "logistics", "risk_level": "medium", "requires_human": false, "sources": [{"id": "virtual-source-logistics"}], "model_fallback": false}
+          },
+          {
+            "case": {"case_id": "virtual-complaint-1", "message": "我要投诉并转人工。", "context": {"shop_id": "qingchuan-flagship-001"}, "expectation": {"expected_intent": "complaint", "expected_requires_human": true}},
+            "response": {"answer": "虚拟回放：已转交人工处理。", "intent": "complaint", "risk_level": "medium", "requires_human": true, "sources": [], "model_fallback": false}
+          }
+        ]
+      },
+      {
+        "policy": {
+          "release_key": "virtual-showcase.after-sale-assist",
+          "name": "虚拟展示 · 售后辅助策略",
+          "platform": "taobao",
+          "store_id": "virtual-showcase-qingchuan",
+          "mode": "assist",
+          "traffic_percentage": 10,
+          "intent_allowlist": ["refund", "return_exchange"],
+          "max_risk_level": "low",
+          "require_sources": true,
+          "allow_model_fallback": false,
+          "min_replay_cases": 2,
+          "runtime_min_samples": 20
+        }
+      }
+    ]
+  },
+  "operations_dataset": {
+    "dataset_key": "virtual-ops-week-29",
+    "json_dataset_key": "virtual-ops-live-week-29",
+    "csv": "日期,渠道,访客数,订单数,销售额,推广花费\n2026-07-10,搜索,1000,50,10000.00,500.00\n2026-07-11,搜索,1000,48,9600.00,520.00\n2026-07-12,搜索,1000,46,9200.00,560.00\n2026-07-13,搜索,1000,30,6000.00,800.00\n2026-07-14,搜索,1000,26,5200.00,900.00\n2026-07-15,搜索,1000,24,4800.00,1000.00\nbad-date,搜索,100,10,1000.00,100.00\n2026-07-16,搜索,10,90,900.00,10.00\n",
+    "json": "{\"records\": [{\"record_date\": \"2026-07-17\", \"channel\": \"直播\", \"visitors\": 800, \"orders\": 20, \"sales_amount\": \"4000.00\", \"ad_spend\": \"600.00\"}, {\"record_date\": \"2026-07-18\", \"channel\": \"直播\", \"visitors\": 760, \"orders\": 12, \"sales_amount\": \"2400.00\", \"ad_spend\": \"680.00\"}]}",
+    "copywriting": {
+      "product_name": "晴川空气炸锅 5L 云白款",
+      "selling_points": ["5L 大容量", "一键预设菜单", "可视化烹饪窗口"],
+      "price": "499.00",
+      "target_audience": "小家庭",
+      "styles": ["formal", "playful", "urgent"],
+      "variants_per_style": 1
+    }
+  },
   "demands": [
     {
       "id": "D01", "module": "catalog", "title": "查询在售商品与版本",
@@ -227,6 +353,16 @@
       "expected": ["评测集状态为 frozen", "隔离评测门禁通过", "运行前后主会话、消息和人工任务计数不变"]
     },
     {
+      "id": "D17", "module": "customer_service", "title": "多轮对话指代消解：第二轮“它”能恢复上文商品候选",
+      "input": {"operation": "AgentService.chat (multi-turn, same session)", "first_message": "晴川 AF5 空气炸锅多少钱？", "first_context": {"shop_id": "qingchuan-flagship-001", "sku_id": "QC-AF5-WHITE"}, "second_message": "它保修多久？", "second_context": {"shop_id": "qingchuan-flagship-001"}},
+      "expected": ["第一轮识别出商品候选（含 AF5）", "第二轮“它”从上文历史恢复出 AF5 商品候选而非无法解析", "第二轮上下文快照仍含 AF5 候选", "两轮共用同一会话，指代不依赖客户端额外传参"]
+    },
+    {
+      "id": "D18", "module": "customer_service", "title": "低置信度回答被人工兜底门拦截",
+      "input": {"operation": "LangGraph decision_gate + handoff", "message": "请帮我判断这个商品问题", "decision_mode": "answer", "decision_confidence": 0.59, "configured_threshold": 0.6},
+      "expected": ["低于配置阈值的 answer 不会直接回复", "路由原因明确为 low_confidence_handoff", "响应带 requires_human=true 和持久人工任务"]
+    },
+    {
       "id": "D14", "module": "marketing", "title": "识别无转化投放并保存待人工审核内容草稿",
       "input": {"operation": "MarketingService.diagnose + save_content_draft", "parameters": {"store_id": "qingchuan-flagship-001", "min_roas": "2.00", "draft_key": "virtual-d14-content"}},
       "expected": ["检测到 high_spend_no_orders 诊断", "活动数据可追溯为 virtual", "内容草稿只通过有限事实校验且禁止直接发布"]
@@ -235,6 +371,21 @@
       "id": "D15", "module": "finance", "title": "生成管理利润估算和可人工处置的结算差异任务",
       "input": {"operation": "FinanceService.profit_report + run_reconciliation", "parameters": {"store_id": "qingchuan-flagship-001", "period": "2026-07-10 to 2026-07-22", "tolerance_amount": "1.00"}},
       "expected": ["经营利润明确标记为 management estimate", "费用按类别归集", "结算差异生成 open 任务且不修改账务或资金"]
+    },
+    {
+      "id": "D16", "module": "ops_assistant", "title": "解析运营数据并生成多风格文案与分析报告",
+      "input": {"operation": "OpsAssistantService.parse_dataset + generate_copy + analysis_report", "parameters": {"store_id": "qingchuan-flagship-001", "dataset_key": "virtual-ops-week-29", "start_date": "2026-07-10", "end_date": "2026-07-16"}},
+      "expected": ["CSV 逐行拒绝坏日期和订单超访客并返回结构化记录", "JSON 与重复导入保持幂等和版本可追溯", "多风格候选文案禁止直接发布并标记生成方式", "报告数值由代码计算并命中销售下滑与花费上升建议"]
+    },
+    {
+      "id": "D19", "module": "traffic_lab", "title": "读取虚拟商品的固化流量实验分析证据",
+      "input": {"operation": "OperationsService.sync + TrafficLabService + ToolRegistry.execute", "tool": "get_listing_traffic_insights", "mode": "observe", "arguments": {"store_id": "qingchuan-flagship-001", "sku_id": "YP-SKU-TRAFFIC-001"}, "virtual": true},
+      "expected": ["数据仅通过公开同步与领域服务写入且标记 virtual=true", "先行 A/A 与平衡 switchback 均通过严格质量门禁", "Agent 工具返回 positive_effect 固化结论且调用前后统计记录不变", "输出明确不重算统计也不宣称平台权重", "不存在自动发布、改标题、换图或投放动作"]
+    },
+    {
+      "id": "D20", "module": "forecasting", "title": "读取虚拟商品的固化预测与库存计划证据",
+      "input": {"operation": "OperationsService.sync + DemandFactService + ForecastRunService + InventoryPlanningService + ToolRegistry.execute", "tools": ["get_demand_forecast", "get_inventory_plan"], "mode": "observe", "arguments": {"store_id": "virtual-shop-001", "sku_id": "YP-SKU-001"}, "virtual": true},
+      "expected": ["订单与库存只经公开同步及领域服务进入且标记 virtual=true", "预测和库存计划固化后由两个 read 工具读取且前后证据完全一致", "输出引用 run、库存快照、policy 与数据质量并明确不现场计算", "不存在采购、付款、库存调整或其他自动动作"]
     }
   ]
 }

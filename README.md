@@ -2,6 +2,27 @@
 
 一个面向本地一体机的轻量电商经营 Agent。业务按商品、订单、仓储、竞品、营销、财务、指标和客服拆分模块；LLM 在 LangGraph 中负责理解目标、选择工具并根据 Observation 继续规划，固化代码负责事实、权限、指标、幂等、后置验证、RAG、自进化、审计和人工接管。默认以 `MODEL_ENABLED=false` 安全启动。
 
+## 系统结构
+
+```mermaid
+flowchart LR
+    clients["客户端 / 管理后台 / 淘宝渠道"] --> api["FastAPI API 与认证"]
+    api --> service["AgentService 编排层"]
+    service --> agent["LangGraph Agent"]
+    agent --> context["上下文构建 / RAG / SOP"]
+    agent --> model["LLM 结构化决策"]
+    agent --> tools["动态工具目录与执行器"]
+    tools --> modules["商品 / 订单 / 仓储 / 竞品 / 营销 / 财务 / 指标"]
+    tools --> connectors["Connector SDK / 虚拟淘宝"]
+    agent --> handoff["后置验证 / 人工接管"]
+    service --> workers["渠道 / Outbox / 监控 / 派单 Worker"]
+    context --> appdb[("SQLite 业务库")]
+    modules --> appdb
+    handoff --> appdb
+    workers --> appdb
+    agent --> checkpoints[("LangGraph Checkpoint")]
+```
+
 ## 核心能力
 
 - LLM 驱动链路：认证、会话绑定、输入脱敏、RAG 上下文、结构化决策、通用路由、动态工具目录、有界 ReAct、后置验证和持久化。
@@ -23,7 +44,7 @@
 - 仓储管理：库存余额、可售库存、覆盖天数、缺货/滞销判断和补货建议，保留来源、时间和版本证据。
 - 竞品分析：同款候选以 GTIN、品牌、型号、标题和关键属性生成可解释评分，经版本化人工批准后，价格、商品卖点与脱敏聚合口碑才进入 Agent 建议；拒绝匹配会自动撤销相关告警资格。
 - 竞品监控：按店铺/SKU 保存带乐观锁版本的低价、降价和新鲜度阈值；原子重评形成持久告警，支持确认、解决、条件清除和新证据复发重开，不自动改价。
-- 智能客服工作台：统一查看客服指标、会话回放、知识证据和受控对话测试；人工任务支持确定性队列路由、优先级、原子认领、短租约心跳、绝对时间排班、自动/人工派单隔离、技能/队列成员、全局与队列容量、持久自动派单、SLA、转派、升级、复核和不可变事件历史。
+- 智能客服工作台：统一查看客服指标、会话回放、知识证据和受控对话测试；人工任务支持确定性队列路由、优先级、原子认领、短租约心跳、绝对时间及周期批量排班、自动/人工派单隔离、技能/队列成员、全局与队列容量、持久自动派单、SLA、转派、升级、复核和不可变事件历史。
 - 受控指标：六项固定指标由代码定义，查询只接受严格 `QuerySpec`，返回定义版本、数据水位、质量与证据数量。
 - 管理后台：本地 `/admin` 页面聚合经营总览、智能客服、商品库存、订单售后、竞品分析、模块状态和审计记录。
 - 虚拟店铺验收：内置“晴川生活电器旗舰店”关联数据包，覆盖 6 个 SKU、10 条双仓库存、8 个订单、物流/售后、3 个竞品候选、价格/口碑、4 条店铺知识和 13 个跨模块运营需求；重复导入按来源版本幂等复用，所有 7 个当前可用业务模块必须有通过场景，并明确禁止作为生产数据证据。
@@ -76,6 +97,37 @@ yunpai-agent serve --host 127.0.0.1 --port 8080
 ```
 
 必须确认 `python --version` 为 3.11 或更高，且 `Get-Command yunpai-agent` 指向当前虚拟环境。安装了多个 Python 的 Windows 主机如果尚未激活虚拟环境，应使用 `py -3.12 -m ecommerce_agent.cli <command>`，避免误调用旧解释器残留的同名脚本。
+
+macOS / Linux（bash/zsh）：
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python --version
+python -m pip install -e ".[dev]"
+
+export ADMIN_API_KEY="请替换为长随机密钥"
+export ADMIN_AUTH_REQUIRED="true"
+export BOOTSTRAP_ADMIN_ID="local-admin"
+export AUTH_REQUIRED="true"
+export BOOTSTRAP_TENANT_ID="local-appliance"
+export BOOTSTRAP_CLIENT_ID="local-adapter"
+export BOOTSTRAP_CLIENT_KEY="请替换为另一条长随机密钥"
+export SUBJECT_HASH_KEY="请替换为稳定的随机 HMAC 密钥"
+export MODEL_PROVIDER="glm"
+export MODEL_BASE_URL="https://open.bigmodel.cn/api/paas/v4"
+export MODEL_NAME="glm-4.7-flash"
+export MODEL_API_KEY="请使用具备标准 API 资源的密钥"
+export MODEL_ENABLED="true"
+
+yunpai-agent init
+yunpai-agent eval
+yunpai-agent simulate-store
+yunpai-agent model-probe
+yunpai-agent serve --host 127.0.0.1 --port 8080
+```
+
+必须确认 `python --version` 为 3.11 或更高，且 `which yunpai-agent` 指向当前虚拟环境（`<项目根>/.venv/bin/yunpai-agent`）。系统自带的 `/usr/bin/python3` 通常低于 3.11，请改用 Homebrew 等安装的 `python3.11`/`python3.12` 创建虚拟环境；未激活虚拟环境时可用 `./.venv/bin/python -m ecommerce_agent.cli <command>` 显式调用。
 
 `MODEL_ENABLED=false` 时不会发出模型网络请求；除完全匹配且经过人工批准的进化答案外，需规划的请求会安全建单转人工。轻量档默认使用 `glm-4.7-flash`、关闭 thinking、检索 3 条知识、限制为 240 个输出 token，并通过 SSE 接收供应商输出；账户限流立即降级，只有平台过载或 5xx 才短重试一次。`MODEL_MOCK_MODE=true` 仅供自动化测试和离线演示。
 
@@ -197,6 +249,7 @@ POST /v1/handoffs/operators/{operator_id}/presence-sessions
 POST /v1/handoffs/operators/{operator_id}/heartbeat
 GET  /v1/handoffs/operators/{operator_id}/shifts
 POST /v1/handoffs/operators/{operator_id}/shifts
+POST /v1/handoffs/operators/{operator_id}/shifts/recurring
 POST /v1/handoffs/operators/{operator_id}/shifts/{shift_id}/cancel
 GET  /v1/handoffs/dispatch/summary
 GET  /v1/handoffs/dispatch/jobs
@@ -261,6 +314,10 @@ GET  /v1/integrations/taobao/agent-jobs/{job_id}
 POST /v1/integrations/taobao/agent-jobs/run
 ```
 
+周期排班接口接收带 UTC 偏移的 `starts_at`、`ends_at`，以及
+`repeat_every_weeks`（1–4）和 `occurrences`（2–26）。服务端将其展开为独立的
+UTC 绝对班次；只要任一期与现有有效班次重叠，整批请求就会回滚。
+
 ### 营销与利润模块
 
 ```text
@@ -284,6 +341,27 @@ POST /v1/finance/reconciliation/tasks/{task_id}/transition
 同步资源为 `catalog`、`orders`、`inventory` 或 `competitor_price`。返回值明确包含 `virtual=true`、数据时间、接收数量和实际落库数量；重复回放的落库数量为零。
 
 真实淘宝实现默认关闭自动回复。它采用店铺 OAuth、奇门机器人消息入站和 TOP 异步回写，不依赖千牛页面自动化；本地协议与模拟测试已通过，真实联调仍需客服机器人类目、AppKey、奇门场景、平台专属凭证和测试店铺。提交平台审批前请使用[淘宝客服机器人 API 接入申请材料](docs/taobao-api-access-application.md)，获批后的操作见[淘宝客服接管联调手册](docs/taobao-customer-service-runbook.md)。
+
+## 知识库模块（M3）
+
+电商知识库：采集 → 清洗 → 结构化 → 双引擎（知识图谱 + Wiki）→ 运行时 RAG 的完整链路。
+
+**数据**：`knowledge_graph_output/` — 222 节点 / 240 边（8 实体类 + 5 关系类型），
+含原始采集（01_raw）、清洗结果（02_clean）、Schema 契约（03_dictionary）、
+Neo4j 导入文件（04_import）、校验报告（06_report）。
+
+**功能**：
+- **Wiki 前台**：控制台「知识库」模块（`/admin` → 知识库），词条浏览/分类/分页/
+  双通道搜索（运行时表 + 资产层）/编辑（审批流 draft→evaluate→approve）/图谱可视化
+- **图谱检索 API**：`/v1/graph/*`（实体查询/关系遍历/多跳推理/关键词检索/统计），需 Neo4j
+- **知识引擎**：`src/ecommerce_agent/knowledge_engine/`（模型/加载/梦循环/运行时桥/评测）
+- **梦循环**：每天自动增量摄取 + 一致性校验 + 合并记忆（`scheduler.py`）
+- **评测**：35 题检索质量评测（`scheduler.py --eval`）
+
+**Neo4j 部署**：`docker compose up -d` 一键启动，导入见 `knowledge_graph_output/04_import/README.md`。
+连接参数走 env（`NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD`，默认本地开发值）。
+
+**验收**：完整演示路径见 [docs/验收演示清单.md](docs/验收演示清单.md)。
 
 ## 自进化流程
 

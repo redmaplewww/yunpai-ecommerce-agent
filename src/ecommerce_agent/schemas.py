@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class RetrievedDocument(TypedDict):
     id: str
+    knowledge_key: str
     category: str
     intent: str
     question: str
@@ -18,6 +19,9 @@ class RetrievedDocument(TypedDict):
     layer: str
     store_id: str | None
     sku_id: str | None
+    # ① 多租户：检索行租户维度（排序 tiebreak：本租户行优先于全局行，
+    # 保证租户影子编辑生效；NULL=全局行）
+    tenant_id: str | None
 
 
 class AgentState(TypedDict, total=False):
@@ -33,10 +37,16 @@ class AgentState(TypedDict, total=False):
     normalized_input: str
     context: dict[str, Any]
     intent: str
+    customer_intent: str | None
+    intent_confidence: float | None
+    intent_method: str | None
+    intent_error: str | None
+    intent_routing: dict[str, str]
     risk_level: str
     route: str
     route_reason: str
     retrieved: list[RetrievedDocument]
+    knowledge_error: str | None
     draft: str
     answer: str
     citations: list[str]
@@ -46,6 +56,7 @@ class AgentState(TypedDict, total=False):
     trace: list[str]
     review_route: str
     model_fallback: bool
+    model_retry_advised: bool
     handoff_id: str | None
     handoff_status: str | None
     decision: dict[str, Any]
@@ -65,6 +76,11 @@ class AgentState(TypedDict, total=False):
 
 class ChatRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+    message: str = Field(min_length=1, max_length=4000)
+    context: dict[str, Any] = Field(default_factory=dict, max_length=16)
+
+
+class ChatMessageRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     context: dict[str, Any] = Field(default_factory=dict, max_length=16)
 
@@ -406,6 +422,11 @@ class HandoffShiftCreate(BaseModel):
         if duration > timedelta(hours=24):
             raise ValueError("shift cannot be longer than 24 hours")
         return self
+
+
+class HandoffRecurringShiftCreate(HandoffShiftCreate):
+    repeat_every_weeks: int = Field(default=1, ge=1, le=4)
+    occurrences: int = Field(ge=2, le=26)
 
 
 class HandoffShiftCancelRequest(BaseModel):

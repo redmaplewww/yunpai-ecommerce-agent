@@ -142,6 +142,13 @@
     .module h3 { margin: 0; font-size: 15px; }
     .module h4 { margin: 14px 0 5px; font-size: 11px; color: var(--muted); text-transform: uppercase; }
     .module ul { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.8; }
+    .ops-style-options { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+    .ops-style-options label { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
+    .copy-result-grid { display: grid; gap: 9px; max-height: 390px; overflow: auto; }
+    .copy-result-card { padding: 11px 12px; border: 1px solid var(--line); border-left: 3px solid var(--teal); border-radius: 4px; background: var(--surface); }
+    .copy-result-card h4 { margin: 0 0 6px; font-size: 13px; }
+    .copy-result-card p { margin: 0; white-space: pre-wrap; }
+    .copy-result-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .simulation-layout { display: grid; grid-template-columns: minmax(430px, .9fr) minmax(0, 1.1fr); gap: 14px; align-items: start; }
     #view-simulation table { min-width: 0; table-layout: fixed; }
     #view-simulation th:nth-child(1) { width: 44%; }
@@ -245,11 +252,15 @@
         <button class="active" data-view="overview">经营总览</button>
         <button data-view="service">智能客服</button>
         <button data-view="commerce">商品库存</button>
+        <button data-view="forecasting">需求预测</button>
         <button data-view="orders">订单售后</button>
         <button data-view="competitive">竞品分析</button>
+        <button data-view="ops">运营辅助</button>
+        <button data-view="traffic-lab">流量实验</button>
         <button data-view="marketing">营销投放</button>
         <button data-view="finance">利润对账</button>
         <button data-view="knowledge">知识与 SOP</button>
+        <button data-view="wiki">知识库</button>
         <button data-view="quality">质检 VOC</button>
         <button data-view="evaluations">客服评测</button>
         <button data-view="simulation">场景验收</button>
@@ -273,7 +284,8 @@
 
       <div class="content">
         <section class="view active" id="view-overview">
-          <div class="section-head"><div><h2>经营运行概览</h2><p>客服、人工任务、竞品与系统运行状态</p></div><span class="muted" id="lastUpdated"></span></div>
+          <div class="section-head"><div><h2>经营运行概览</h2><p>客服、人工任务、竞品与系统运行状态</p></div><div class="toolbar"><select class="input" id="overviewScope" aria-label="总览数据范围"><option value="operational" selected>运营数据</option><option value="simulation">虚拟展示</option><option value="evaluation">隔离评测</option><option value="all">全部数据</option></select><span class="muted" id="lastUpdated"></span></div></div>
+          <div class="notice hidden" id="overviewScopeNotice"></div>
           <div class="grid kpis" id="overviewKpis"></div>
           <div class="overview-columns" style="margin-top:12px">
             <div class="overview-stack">
@@ -347,8 +359,29 @@
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>库存风险</h3></div><div class="table-wrap"><table><thead><tr><th>SKU</th><th>仓库</th><th>可售</th><th>覆盖天数</th><th>风险</th><th>建议补货</th><th>数据时间</th></tr></thead><tbody id="inventoryRows"></tbody></table></div></article>
         </section>
 
+        <section class="view" id="view-forecasting">
+          <div class="section-head">
+            <div><h2>需求预测与库存风险</h2><p>读取固化需求、区间预测、回测与 advisory 库存计划</p></div>
+            <div class="toolbar"><input class="input" id="forecastStore" value="virtual-shop-001" placeholder="店铺 ID"><input class="input" id="forecastSku" value="YP-SKU-001" placeholder="SKU"><button class="button" id="loadForecastEvidence">查询证据</button><button class="button primary" id="runForecast">显式运行预测</button></div>
+          </div>
+          <div class="notice">页面加载与查询只读取固化证据；预测与库存计划仅在管理员点击“显式运行预测”后生成，不执行采购、付款或库存调整。</div>
+          <div class="grid kpis" id="forecastKpis"></div>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>历史日需求</h3><span class="muted" data-forecast-field="data_quality" id="forecastDemandQuality">尚无数据</span></div>
+            <div class="table-wrap"><table><thead><tr><th data-forecast-field="historical_demand">业务日 / 需求</th><th>订单</th><th>库存截断</th><th>质量标记</th><th>事实版本</th></tr></thead><tbody id="forecastDemandRows"></tbody></table></div>
+          </article>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>逐日预测区间与库存线</h3><span class="muted" id="forecastRunEvidence">尚无固化 run</span></div>
+            <div class="table-wrap"><table><thead><tr><th>预测日</th><th data-forecast-field="forecast_interval">P50 / P80 / P95</th><th data-forecast-field="inventory_line">预测库存线</th><th data-forecast-field="stockout_date">预计缺货日期</th></tr></thead><tbody id="forecastPointRows"></tbody></table></div>
+          </article>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel"><div class="panel-head"><h3 data-forecast-field="backtest">Rolling backtest</h3></div><div class="table-wrap"><table><thead><tr><th>模型 / Origin</th><th>训练截止</th><th>预测窗口</th><th>指标 / 失败理由</th></tr></thead><tbody id="forecastBacktestRows"></tbody></table></div></article>
+            <article class="panel"><div class="panel-head"><h3 data-forecast-field="recommended_quantity">库存建议与风险</h3></div><div class="panel-body stack" data-forecast-field="data_quality" id="forecastRiskDetail"><div class="empty">暂无固化库存计划</div></div></article>
+          </div>
+        </section>
+
         <section class="view" id="view-orders">
-          <div class="section-head"><div><h2>订单、物流与售后</h2><p>统一订单聚合、脱敏物流与售后事实</p></div><div class="toolbar"><button class="button" id="syncOrders">同步虚拟订单</button><input class="input" id="orderInput" placeholder="筛选订单号"><button class="button primary" id="filterOrders">查询</button></div></div>
+          <div class="section-head"><div><h2>订单、物流与售后</h2><p>统一订单聚合、脱敏物流与售后事实；客服状态仅表示人工任务流转，不创建退款或售后申请</p></div><div class="toolbar"><button class="button" id="syncOrders">同步虚拟订单</button><select class="input" id="orderServiceScope" aria-label="客服任务数据范围"><option value="operational" selected>运营客服任务</option><option value="simulation">虚拟验收任务</option><option value="evaluation">隔离评测任务</option><option value="all">全部客服任务</option></select><input class="input" id="orderInput" placeholder="筛选订单号"><button class="button primary" id="filterOrders">查询</button></div></div>
           <div class="grid kpis" id="orderKpis"></div>
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>订单事实</h3><span class="muted" id="ordersAsOf"></span></div><div class="table-wrap"><table><thead><tr><th>订单</th><th>金额</th><th>订单状态</th><th>支付状态</th><th>物流</th><th>售后</th><th>版本</th></tr></thead><tbody id="orderRows"></tbody></table></div></article>
         </section>
@@ -380,6 +413,64 @@
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>竞品明细</h3><span class="muted" id="competitiveAsOf"></span></div><div class="table-wrap"><table><thead><tr><th>竞品</th><th>本店价</th><th>竞品价</th><th>差额</th><th>位置</th><th>匹配门禁</th><th>来源</th><th>观察时间</th></tr></thead><tbody id="competitiveRows"></tbody></table></div></article>
           <article class="panel" style="margin-top:14px"><div class="panel-head"><div><h3>商品卖点与聚合口碑</h3><span class="muted">不保存评论者、订单标识或原始评论</span></div><span class="muted" id="competitiveSignalCount"></span></div><div class="table-wrap"><table><thead><tr><th>角色</th><th>类型 / 方面</th><th>脱敏摘要</th><th>样本</th><th>匹配状态</th><th>证据来源</th></tr></thead><tbody id="competitiveSignalRows"></tbody></table></div></article>
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>价格趋势</h3></div><div class="panel-body stack" id="trendRows"></div></article>
+        </section>
+
+        <section class="view" id="view-ops">
+          <div class="section-head">
+            <div><h2>运营辅助与文案生成</h2><p>解析 CSV / JSON / 表单数据，生成多风格候选文案与趋势分析；不执行发布、调价或预算变更</p></div>
+            <div class="toolbar"><input class="input" id="opsDatasetKey" value="virtual-ops-week-29" placeholder="数据集 Key"><input class="input" id="opsStore" value="qingchuan-flagship-001" placeholder="店铺 ID"><button class="button primary" id="refreshOpsAssistant">刷新报告</button></div>
+          </div>
+          <div class="grid kpis" id="opsKpis"></div>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel">
+              <div class="panel-head"><h3>CSV / JSON 文件导入</h3><span class="status info">最多 2,000 行</span></div>
+              <form class="panel-body form-grid" id="opsImportForm">
+                <div class="field wide"><label for="opsDatasetFile">运营数据文件（UTF-8）</label><input class="input" id="opsDatasetFile" type="file" accept=".csv,.json,text/csv,application/json" required></div>
+                <div class="field"><label for="opsSourceFormat">文件格式</label><select class="input" id="opsSourceFormat"><option value="csv">CSV</option><option value="json">JSON</option></select></div>
+                <div class="field"><label>字段</label><div class="muted">日期、渠道、访客、订单、销售额、推广花费</div></div>
+                <div class="wide"><button class="button primary" type="submit" id="importOpsDataset">解析并导入</button></div>
+              </form>
+              <div class="panel-body" style="padding-top:0"><div class="notice" id="opsImportResult">选择文件后导入；错误行会单独返回，不影响有效行。</div></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><h3>表单录入</h3><span class="status warn">同日同渠道自动版本化</span></div>
+              <form class="panel-body form-grid" id="opsRecordForm">
+                <div class="field"><label for="opsRecordDate">日期</label><input class="input" id="opsRecordDate" type="date" value="2026-07-05" required></div>
+                <div class="field"><label for="opsChannel">渠道</label><input class="input" id="opsChannel" value="推荐" required></div>
+                <div class="field"><label for="opsVisitors">访客数</label><input class="input" id="opsVisitors" type="number" min="0" value="600" required></div>
+                <div class="field"><label for="opsOrders">订单数</label><input class="input" id="opsOrders" type="number" min="0" value="24" required></div>
+                <div class="field"><label for="opsSales">销售额</label><input class="input" id="opsSales" type="number" min="0" step="0.01" value="4800.00" required></div>
+                <div class="field"><label for="opsSpend">推广花费</label><input class="input" id="opsSpend" type="number" min="0" step="0.01" value="300.00" required></div>
+                <div class="wide"><button class="button primary" type="submit">保存运营记录</button></div>
+              </form>
+            </article>
+          </div>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel">
+              <div class="panel-head"><h3>多风格候选文案</h3><span class="status warn">人工审核后发布</span></div>
+              <form class="panel-body form-grid" id="opsCopyForm">
+                <div class="field wide"><label for="opsProductName">商品名称</label><input class="input" id="opsProductName" value="青川空气炸锅 AF5" required></div>
+                <div class="field wide"><label for="opsSellingPoints">商品卖点（每行一项，最多 6 项）</label><textarea class="input" id="opsSellingPoints" required>无油低脂
+一键预设菜单
+可视化烹饪窗口</textarea></div>
+                <div class="field"><label for="opsPrice">价格</label><input class="input" id="opsPrice" type="number" min="0" step="0.01" value="499.00"></div>
+                <div class="field"><label for="opsAudience">目标人群</label><input class="input" id="opsAudience" value="租房青年"></div>
+                <div class="field"><label for="opsCopyLength">文案长度</label><select class="input" id="opsCopyLength"><option value="short">短（20–60 字）</option><option value="medium" selected>中（61–120 字）</option><option value="long">长（121–200 字）</option></select></div>
+                <div class="field"><label for="opsVariantsPerStyle">每种风格数量</label><select class="input" id="opsVariantsPerStyle"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></div>
+                <div class="field wide"><label>文案风格（每次最多 5 种，总量最多 9 条）</label><div class="ops-style-options"><label><input class="ops-copy-style" type="checkbox" value="formal" checked>专业详实</label><label><input class="ops-copy-style" type="checkbox" value="playful" checked>活泼种草</label><label><input class="ops-copy-style" type="checkbox" value="urgent" checked>促销紧迫</label><label><input class="ops-copy-style" type="checkbox" value="premium">高端质感</label><label><input class="ops-copy-style" type="checkbox" value="concise">简洁卖点</label><label><input class="ops-copy-style" type="checkbox" value="xiaohongshu">小红书种草</label><label><input class="ops-copy-style" type="checkbox" value="livestream">直播话术</label><label><input class="ops-copy-style" type="checkbox" value="product_detail">详情页文案</label><label><input class="ops-copy-style" type="checkbox" value="wechat_moments">朋友圈推广</label></div></div>
+                <div class="wide"><button class="button primary" type="submit" id="generateOpsCopy">生成候选文案</button></div>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><h3>生成结果</h3><span class="muted" id="opsCopyMeta">尚未生成</span></div>
+              <div class="panel-body copy-result-grid" id="opsCopyResults" aria-live="polite" aria-busy="false"><div class="empty">填写商品信息后生成多风格候选</div></div>
+            </article>
+          </div>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel"><div class="panel-head"><h3>数据解读</h3><span class="muted" id="opsReportMeta"></span></div><div class="panel-body stack"><div id="opsReportSummary"><div class="empty">导入数据后生成报告</div></div><div id="opsReportNarrative"></div></div></article>
+            <article class="panel"><div class="panel-head"><h3>趋势与优化建议</h3><span class="status warn">仅建议</span></div><div class="panel-body stack" id="opsReportFindings"><div class="empty">暂无建议</div></div></article>
+          </div>
+          <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>结构化运营记录</h3><span class="muted" id="opsRecordMeta"></span></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>渠道</th><th>访客</th><th>订单</th><th>销售额</th><th>推广花费</th><th>转化率</th><th>来源 / 版本</th></tr></thead><tbody id="opsRecordRows"></tbody></table></div></article>
         </section>
 
         <section class="view" id="view-marketing">
@@ -440,6 +531,60 @@
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>SOP 运行与人工恢复</h3><span class="muted">审批、不确定态核对和补偿均使用乐观锁</span></div><div class="table-wrap"><table><thead><tr><th>流程</th><th>运行状态</th><th>当前步骤</th><th>尝试</th><th>错误</th><th>操作</th></tr></thead><tbody id="sopRunRows"></tbody></table></div></article>
         </section>
 
+        <section class="view" id="view-wiki">
+          <div class="section-head"><div><h2>知识库</h2><p>词条浏览、演化历史与搜索（M3 交付物接前端）</p></div><div class="toolbar"><input class="input" id="wikiSearch" placeholder="搜索知识（如：保修/退货）"><button class="button primary" id="wikiSearchBtn">搜索</button><button class="button" id="refreshWiki">刷新</button></div></div>
+          <div class="grid kpis" id="wikiKpis"></div>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel">
+              <div class="panel-head"><h3>词条导航</h3><span class="muted">按类型浏览</span></div>
+              <div class="panel-body stack" id="wikiNav"></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><h3 id="wikiListTitle">全部词条</h3><span class="muted" id="wikiListMeta"></span></div>
+              <div class="table-wrap"><table><thead><tr><th>类型</th><th>当前结论</th><th>层级</th><th>状态</th></tr></thead><tbody id="wikiRows"></tbody></table></div>
+              <div class="panel-body" style="display:flex;gap:8px;align-items:center;border-top:1px solid var(--line, #dce1e5)">
+                <button class="button" id="wikiPrevPage">上一页</button>
+                <button class="button" id="wikiNextPage">下一页</button>
+                <span class="muted" id="wikiPageInfo"></span>
+              </div>
+            </article>
+          </div>
+          <article class="panel" style="margin-top:14px" id="wikiDetailPanel">
+            <div class="panel-head"><h3 id="wikiDetailTitle">词条详情</h3><span class="muted" id="wikiDetailMeta"></span></div>
+            <div class="panel-body stack" id="wikiDetail"></div>
+          </article>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>店铺长期记忆</h3><span class="muted">按店铺记录偏好/高频问题/决策（P1-2 接入；检索默认隔离，需显式召回）</span></div>
+            <div class="panel-body stack">
+              <div class="grid two">
+                <div class="stack">
+                  <label class="muted">记录记忆</label>
+                  <input class="input" id="memoryStoreId" placeholder="店铺 ID（如 qinchuan）">
+                  <input class="input" id="memoryFact" placeholder="记忆内容（如：本店退货高峰在周三）">
+                  <select class="input" id="memoryCategory">
+                    <option value="frequent_issue">高频问题</option>
+                    <option value="buyer_preference">买家偏好</option>
+                    <option value="decision_note">决策记录</option>
+                  </select>
+                  <button class="button primary" id="memoryRecordBtn">记录记忆</button>
+                </div>
+                <div class="stack">
+                  <label class="muted">召回记忆</label>
+                  <input class="input" id="memoryQueryStoreId" placeholder="店铺 ID">
+                  <input class="input" id="memoryQuery" placeholder="关键词（空=全部）">
+                  <button class="button" id="memoryRecallBtn">召回</button>
+                  <button class="button" id="memoryRefreshBtn">刷新</button>
+                </div>
+              </div>
+              <div class="table-wrap"><table><thead><tr><th>类别</th><th>记忆内容</th><th>来源</th><th>时间</th><th>操作</th></tr></thead><tbody id="memoryRows"></tbody></table></div>
+            </div>
+          </article>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>图谱视图</h3><span class="muted">D3 力导向图（静态快照，知识更新后需重跑导出）</span></div>
+            <div class="panel-body"><button class="button" id="wikiOpenGraph">在新标签打开图谱</button><span class="muted" id="wikiGraphHint" style="margin-left:10px"></span></div>
+          </article>
+        </section>
+
         <section class="view" id="view-quality">
           <div class="section-head"><div><h2>质检与 VOC</h2><p>代码化质检、人工复核和问题分布</p></div><div class="toolbar"><select class="input" id="qaConversationType"><option value="agent">Agent 会话</option><option value="channel">渠道会话</option></select><input class="input" id="qaConversationId" placeholder="内部会话 ID"><button class="button primary" id="runQuality">运行质检</button></div></div>
           <div class="grid kpis" id="qualityKpis"></div>
@@ -494,6 +639,21 @@
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>评测运行账本</h3></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>评测集</th><th>结果</th><th>核心指标</th><th>发布门禁</th><th>操作</th></tr></thead><tbody id="evaluationRunRows"></tbody></table></div></article>
         </section>
 
+        <section class="view" id="view-traffic-lab">
+          <div class="section-head">
+            <div><h2>商品流量实验</h2><p>读取已固化统计证据；仅管理员显式触发分析</p></div>
+            <div class="toolbar"><input class="input" id="trafficStore" value="virtual-shop-001" placeholder="店铺 ID"><input class="input" id="trafficSku" value="YP-SKU-TRAFFIC-001" placeholder="SKU"><input class="input" id="trafficExperiment" placeholder="实验 ID"><button class="button" id="loadTrafficInsights">查询证据</button></div>
+          </div>
+          <div class="notice">页面加载与查询不会运行分析；分析结果只在点击“显式运行分析”后生成，并保留污染标记与反证。</div>
+          <div class="toolbar" style="margin:14px 0"><select class="input" id="trafficTransitionStatus"><option value="">请先选择实验</option></select><input class="input" id="trafficEndedAt" type="datetime-local" aria-label="实验结束时间" disabled><button class="button" id="transitionTrafficExperiment" disabled>推进实验状态</button><button class="button primary" id="analyzeTrafficExperiment" disabled>显式运行分析</button></div>
+          <div class="grid kpis" id="trafficKpis"></div>
+          <article class="panel">
+            <div class="panel-head"><h3>固化实验分析</h3><span class="muted" id="trafficResultCount">0 项</span></div>
+            <div class="table-wrap"><table><thead><tr><th data-traffic-field="control">Control</th><th data-traffic-field="treatment">Treatment</th><th data-traffic-field="window">窗口</th><th data-traffic-field="sample_size">样本量</th><th data-traffic-field="uplift">Uplift</th><th data-traffic-field="confidence_interval">置信区间</th><th data-traffic-field="lag">Lag</th><th data-traffic-field="contamination">污染标记</th><th data-traffic-field="counter_evidence">反证</th><th>操作</th></tr></thead><tbody id="trafficRows"></tbody></table></div>
+          </article>
+          <article class="panel" id="trafficDetail"><div class="empty">选择实验查看完整结构化证据</div></article>
+        </section>
+
         <section class="view" id="view-simulation">
           <div class="section-head">
             <div><h2>虚拟店铺场景验收</h2><p>逐项核对调用输入、业务原始返回和断言结果</p></div>
@@ -511,7 +671,7 @@
           </article>
           <div class="simulation-layout">
             <article class="panel">
-              <div class="panel-head"><h3>13 个验收场景</h3><span class="muted" id="simulationVisibleCount">0 项</span></div>
+              <div class="panel-head"><h3>验收场景</h3><span class="muted" id="simulationVisibleCount">0 项</span></div>
               <div class="table-wrap"><table><thead><tr><th>场景</th><th>模块</th><th>状态</th><th>操作</th></tr></thead><tbody id="simulationScenarioRows"></tbody></table></div>
             </article>
             <article class="panel" id="simulationDetail"><div class="empty">选择场景查看输入输出</div></article>
@@ -520,6 +680,10 @@
 
         <section class="view" id="view-channels">
           <div class="section-head"><div><h2>渠道接待工作台</h2><p>持久 Agent 运行、暂停接管、人工改写与可靠发送</p></div><div class="toolbar"><select class="input" id="channelMode"><option value="">全部模式</option><option value="bot">AI</option><option value="human">人工</option><option value="paused">已暂停</option></select><button class="button" id="runAgentJobs">执行 Agent 队列</button><button class="button" id="runOutbox">执行待发队列</button></div></div>
+          <div class="grid two" style="margin-bottom:14px">
+            <article class="panel"><div class="panel-head"><h3>渠道适配器能力</h3></div><div class="table-wrap"><table><thead><tr><th>渠道</th><th>契约 / 能力版本</th><th>类型</th><th>核心契约</th><th>限流声明</th></tr></thead><tbody id="adapterRows"></tbody></table></div></article>
+            <article class="panel"><div class="panel-head"><h3>知识 / SOP 灰度状态</h3></div><div class="table-wrap"><table><thead><tr><th>类型</th><th>对象</th><th>流量</th><th>状态</th><th>更新时间</th></tr></thead><tbody id="rolloutRows"></tbody></table></div></article>
+          </div>
           <div class="grid kpis" id="agentJobKpis"></div>
           <article class="panel" style="margin:14px 0"><div class="panel-head"><h3>渠道 Agent 运行账本</h3></div><div class="table-wrap"><table><thead><tr><th>创建时间</th><th>事件 / 模式</th><th>状态 / 阶段</th><th>尝试</th><th>Agent 结果</th><th>下游</th><th>错误</th></tr></thead><tbody id="agentJobRows"></tbody></table></div></article>
           <div class="grid kpis" id="outboxKpis"></div>
@@ -547,6 +711,10 @@
                 <div class="field"><label for="releaseReplayRate">最大回放失败率</label><input class="input" id="releaseReplayRate" type="number" min="0" max="1" step="0.001" value="0.02"></div>
                 <div class="field"><label for="releaseRuntimeSamples">运行期最少样本</label><input class="input" id="releaseRuntimeSamples" type="number" min="1" value="100"></div>
                 <div class="field"><label for="releaseRuntimeRate">最大运行失败率</label><input class="input" id="releaseRuntimeRate" type="number" min="0" max="1" step="0.001" value="0.02"></div>
+                <div class="field"><label for="releaseNightMode">夜间值守模式（可选）</label><select class="input" id="releaseNightMode"><option value="">不启用</option><option value="shadow">影子</option><option value="assist">仅提示</option><option value="collaborative">人机协同</option><option value="automatic">白名单自动</option></select></div>
+                <div class="field"><label for="releaseNightStart">夜间窗开始 UTC</label><input class="input" id="releaseNightStart" type="time" step="60"></div>
+                <div class="field"><label for="releaseNightEnd">夜间窗结束 UTC</label><input class="input" id="releaseNightEnd" type="time" step="60"></div>
+                <div class="field wide"><label for="releaseSopAllowlist">SOP 白名单（逗号分隔，可选）</label><input class="input" id="releaseSopAllowlist" placeholder="留空表示不限制 SOP"></div>
                 <div class="wide"><button class="button primary" type="submit">创建策略草稿</button></div>
               </form>
             </article>
@@ -691,6 +859,10 @@
         <div class="field wide" id="handoffShiftManager">
           <label>绝对时间班次（按本地时间录入，服务端保存 UTC）</label>
           <div class="grid" style="grid-template-columns:1fr 1fr auto"><input class="input" id="handoffShiftStart" type="datetime-local"><input class="input" id="handoffShiftEnd" type="datetime-local"><button class="button" type="button" id="addHandoffShift">新增班次</button></div>
+          <div class="grid" style="grid-template-columns:1fr 1fr">
+            <label for="handoffShiftRepeatWeeks">重复间隔（周）<select class="input" id="handoffShiftRepeatWeeks"><option value="1">每 1 周</option><option value="2">每 2 周</option><option value="3">每 3 周</option><option value="4">每 4 周</option></select></label>
+            <label for="handoffShiftOccurrences">生成次数（1 为单次）<input class="input" id="handoffShiftOccurrences" type="number" min="1" max="26" value="1"></label>
+          </div>
           <input class="input" id="handoffShiftCancelNote" maxlength="500" value="后台调整排班" placeholder="取消班次说明">
           <div class="shift-list" id="handoffShiftRows"></div>
         </div>
@@ -751,11 +923,21 @@
       evaluationSuite: null,
       simulationFixture: null,
       simulationReport: null,
+      trafficInsights: null,
+      trafficExperimentDetail: null,
+      forecastDemand: null,
+      forecastRun: null,
+      forecastPlan: null,
+      forecastRisks: [],
+      opsRecords: [],
+      opsReport: null,
+      opsCopy: null,
+      opsCopyRequest: null,
       selectedSimulationScenario: 'D01',
       customerTestSessionId: `customer-test:${crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`
     };
 
-    const titles = { overview: '经营总览', service: '智能客服', commerce: '商品与库存', orders: '订单与售后', competitive: '竞品分析', marketing: '营销投放', finance: '利润对账', knowledge: '知识与 SOP', quality: '质检 VOC', evaluations: '客服评测', simulation: '场景验收', channels: '渠道接待', releases: '发布门禁', modules: '功能模块', audit: '审计记录' };
+    const titles = { overview: '经营总览', service: '智能客服', commerce: '商品与库存', forecasting: '需求预测', orders: '订单与售后', competitive: '竞品分析', ops: '运营辅助', 'traffic-lab': '流量实验', marketing: '营销投放', finance: '利润对账', knowledge: '知识与 SOP', quality: '质检 VOC', evaluations: '客服评测', simulation: '场景验收', channels: '渠道接待', releases: '发布门禁', modules: '功能模块', audit: '审计记录' };
     const sourceLabels = { api:'API 会话', channel:'渠道会话', simulation:'虚拟验收', evaluation:'隔离评测' };
     const $ = (id) => document.getElementById(id);
 
@@ -782,7 +964,7 @@
     const formatTime = (value) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-';
     const money = (value, currency = 'CNY') => `${currency} ${Number(value || 0).toFixed(2)}`;
     const pct = (value) => value === null || value === undefined ? '-' : `${(Number(value) * 100).toFixed(1)}%`;
-    const statusClass = (status) => ({ available:'ok', active:'ok', approved:'ok', completed:'ok', succeeded:'ok', passed:'ok', frozen:'ok', compensated:'ok', sent:'ok', bot:'ok', resolved:'ok', assigned:'ok', interface:'info', evaluated:'info', human:'info', acknowledged:'info', running:'info', shadow:'info', leased:'info', not_run:'info', away:'warn', proposed:'warn', candidate:'warn', pending:'warn', waiting:'warn', draft:'warn', paused:'warn', accepted:'warn', working:'warn', waiting_input:'warn', waiting_approval:'warn', uncertain:'warn', compensation_uncertain:'warn', open:'warn', queued:'warn', retry:'warn', skipped:'warn', offline:'bad', inactive:'bad', disabled:'bad', blocked:'bad', error:'bad', dead_letter:'bad', input_required:'bad', review:'info', planned:'warn', failed:'bad', compensation_failed:'bad', retired:'bad', canceled:'bad', cancelled:'bad', rejected:'bad' }[status] || '');
+    const statusClass = (status) => ({ available:'ok', active:'ok', approved:'ok', completed:'ok', succeeded:'ok', passed:'ok', frozen:'ok', compensated:'ok', sent:'ok', bot:'ok', resolved:'ok', assigned:'ok', interface:'info', evaluated:'info', human:'info', acknowledged:'info', running:'info', processing:'info', shadow:'info', leased:'info', not_run:'info', away:'warn', proposed:'warn', candidate:'warn', pending:'warn', waiting:'warn', draft:'warn', paused:'warn', accepted:'warn', working:'warn', waiting_input:'warn', waiting_approval:'warn', uncertain:'warn', compensation_uncertain:'warn', open:'warn', queued:'warn', retry:'warn', skipped:'warn', offline:'bad', inactive:'bad', disabled:'bad', blocked:'bad', error:'bad', dead_letter:'bad', input_required:'bad', review:'info', planned:'warn', failed:'bad', compensation_failed:'bad', retired:'bad', canceled:'bad', cancelled:'bad', rejected:'bad' }[status] || '');
 
     function toast(message) {
       const node = $('toast');
@@ -795,7 +977,7 @@
       const headers = new Headers(options.headers || {});
       if (state.adminId) headers.set('X-Admin-Id', state.adminId);
       if (state.adminKey) headers.set('X-Admin-Key', state.adminKey);
-      if (options.body) headers.set('Content-Type', 'application/json');
+      if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
       const response = await fetch(path, { ...options, headers });
       if (response.status === 401 || response.status === 503) {
         if (state.adminAuthRequired) showLogin();
@@ -923,14 +1105,27 @@
     }
 
     async function loadOverview() {
+      const scope = $('overviewScope').value;
       const [overview, health, competitive] = await Promise.all([
-        api('/v1/admin/overview'),
+        api(`/v1/admin/overview?scope=${encodeURIComponent(scope)}`),
         fetch('/health').then((response) => response.json()),
         api('/v1/competitive/overview')
       ]);
       state.health = health;
       state.adminAuthRequired = health.administrator?.authentication_required !== false;
       $('logoutButton').hidden = !state.adminAuthRequired;
+      const excludedSimulation = Number((overview.excluded_sessions || {}).simulation || 0);
+      const scopeNotice = $('overviewScopeNotice');
+      if (scope === 'operational' && excludedSimulation > 0) {
+        scopeNotice.innerHTML = `当前只展示真实运营域；另有 <strong>${excludedSimulation}</strong> 个虚拟会话已隔离，可从右上角切换到“虚拟展示”。`;
+        scopeNotice.classList.remove('hidden');
+      } else if (scope === 'simulation') {
+        scopeNotice.textContent = '当前为虚拟展示范围，所有会话与指标仅用于演示，不代表真实运营结果。';
+        scopeNotice.classList.remove('hidden');
+      } else {
+        scopeNotice.classList.add('hidden');
+        scopeNotice.textContent = '';
+      }
       const metrics = overview.metrics;
       $('overviewKpis').innerHTML = [
         ['会话总数', overview.counts.conversations, `${overview.counts.messages} 条消息`],
@@ -955,7 +1150,8 @@
       $('modelStatus').textContent = currentModelMode.label;
       $('modelStatus').className = `status ${currentModelMode.kind}`;
       $('sidebarMode').textContent = currentModelMode.detail;
-      $('lastUpdated').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN', {hour12:false})}`;
+      const scopeLabels = { operational:'运营数据', simulation:'虚拟展示', evaluation:'隔离评测', all:'全部数据' };
+      $('lastUpdated').textContent = `${scopeLabels[scope] || scope} · 更新于 ${new Date().toLocaleTimeString('zh-CN', {hour12:false})}`;
     }
 
     async function loadConversations() {
@@ -1219,10 +1415,22 @@
       const startsAt = new Date($('handoffShiftStart').value);
       const endsAt = new Date($('handoffShiftEnd').value);
       if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime())) return toast('请选择完整的班次起止时间');
+      const repeatEveryWeeks = Number($('handoffShiftRepeatWeeks').value);
+      const occurrences = Number($('handoffShiftOccurrences').value);
+      if (!Number.isInteger(occurrences) || occurrences < 1 || occurrences > 26) return toast('生成次数必须是 1 到 26 的整数');
+      const recurring = occurrences > 1;
+      const body = { starts_at:startsAt.toISOString(), ends_at:endsAt.toISOString() };
+      if (recurring) {
+        body.repeat_every_weeks = repeatEveryWeeks;
+        body.occurrences = occurrences;
+      }
       $('addHandoffShift').disabled = true;
       try {
-        await api(`/v1/handoffs/operators/${encodeURIComponent(current.operatorId)}/shifts`, { method:'POST', body:JSON.stringify({ starts_at:startsAt.toISOString(), ends_at:endsAt.toISOString() }) });
-        toast('班次已保存');
+        const path = recurring
+          ? `/v1/handoffs/operators/${encodeURIComponent(current.operatorId)}/shifts/recurring`
+          : `/v1/handoffs/operators/${encodeURIComponent(current.operatorId)}/shifts`;
+        await api(path, { method:'POST', body:JSON.stringify(body) });
+        toast(recurring ? `已生成 ${occurrences} 个班次` : '班次已保存');
         await loadHandoffShifts(current.operatorId);
       } catch (error) { $('handoffOperatorError').textContent = error.message; }
       finally { $('addHandoffShift').disabled = false; }
@@ -1415,21 +1623,31 @@
 
     async function loadOrders() {
       const orderId = $('orderInput').value.trim();
-      const suffix = orderId ? `?order_id=${encodeURIComponent(orderId)}` : '';
+      const query = new URLSearchParams({ scope:$('orderServiceScope').value });
+      if (orderId) query.set('order_id', orderId);
       const [orders, countMetric, revenueMetric, afterSaleMetric] = await Promise.all([
-        api(`/v1/orders${suffix}`),
+        api(`/v1/orders?${query.toString()}`),
         api('/v1/metrics/query', { method:'POST', body:JSON.stringify({metric:'order_count'}) }),
         api('/v1/metrics/query', { method:'POST', body:JSON.stringify({metric:'gross_revenue'}) }),
         api('/v1/metrics/query', { method:'POST', body:JSON.stringify({metric:'after_sale_order_rate'}) })
       ]);
       const openCases = orders.reduce((sum, item) => sum + item.after_sales.filter((caseItem) => !['completed','canceled','rejected'].includes(caseItem.status)).length, 0);
+      const processingOrders = orders.filter((item) => item.customer_service?.status === 'processing').length;
       $('orderKpis').innerHTML = [
         ['有效订单', countMetric.value, '不含已取消'],
         ['订单金额', revenueMetric.value, 'CNY · 已支付未取消'],
         ['售后订单率', `${(Number(afterSaleMetric.value) * 100).toFixed(1)}%`, `${afterSaleMetric.evidence_count} 条订单证据`],
-        ['处理中售后', openCases, `${orders.length} 条当前订单`]
+        ['处理中售后', openCases, `${processingOrders} 笔客服处理中 · ${orders.length} 条当前订单`]
       ].map(([label,value,meta]) => `<div class="kpi"><span class="label">${label}</span><span class="value">${value}</span><span class="meta">${meta}</span></div>`).join('');
-      $('orderRows').innerHTML = orders.length ? orders.map((item) => { const logistics = item.logistics; const cases = item.after_sales; return `<tr><td><strong class="mono">${escapeHtml(item.order_id)}</strong><div class="muted">${formatTime(item.placed_at)}</div></td><td>${escapeHtml(item.total_amount)} ${escapeHtml(item.currency)}</td><td><span class="status ${statusClass(item.order_status)}">${escapeHtml(item.order_status)}</span></td><td>${escapeHtml(item.payment_status)}</td><td>${logistics ? `<strong>${escapeHtml(logistics.carrier)}</strong><div>${escapeHtml(logistics.tracking_no_masked)} · ${escapeHtml(logistics.status)}</div><div class="muted">${escapeHtml(logistics.last_event)}</div>` : '-'}</td><td>${cases.length ? cases.map((caseItem) => `<span class="status ${statusClass(caseItem.status)}">${escapeHtml(caseItem.case_type)} · ${escapeHtml(caseItem.status)}</span>`).join(' ') : '-'}</td><td>v${item.version}<div class="muted">${formatTime(item.source_updated_at)}</div></td></tr>`; }).join('') : '<tr><td colspan="7"><div class="empty">暂无订单事实</div></td></tr>';
+      $('orderRows').innerHTML = orders.length ? orders.map((item) => {
+        const logistics = item.logistics;
+        const cases = item.after_sales;
+        const customerService = item.customer_service;
+        const customerServiceStatus = customerService
+          ? `<div style="margin-top:6px"><span class="status ${statusClass(customerService.status)}">${escapeHtml(customerService.label)}</span><div class="muted">人工任务 ${escapeHtml(customerService.task_status)} · ${formatTime(customerService.updated_at)}</div></div>`
+          : '';
+        return `<tr><td><strong class="mono">${escapeHtml(item.order_id)}</strong><div class="muted">${formatTime(item.placed_at)}</div></td><td>${escapeHtml(item.total_amount)} ${escapeHtml(item.currency)}</td><td><span class="status ${statusClass(item.order_status)}">${escapeHtml(item.order_status)}</span>${customerServiceStatus}</td><td>${escapeHtml(item.payment_status)}</td><td>${logistics ? `<strong>${escapeHtml(logistics.carrier)}</strong><div>${escapeHtml(logistics.tracking_no_masked)} · ${escapeHtml(logistics.status)}</div><div class="muted">${escapeHtml(logistics.last_event)}</div>` : '-'}</td><td>${cases.length ? cases.map((caseItem) => `<span class="status ${statusClass(caseItem.status)}">${escapeHtml(caseItem.case_type)} · ${escapeHtml(caseItem.status)}</span>`).join(' ') : '-'}</td><td>v${item.version}<div class="muted">${formatTime(item.source_updated_at)}</div></td></tr>`;
+      }).join('') : '<tr><td colspan="7"><div class="empty">暂无订单事实</div></td></tr>';
       $('ordersAsOf').textContent = countMetric.data_as_of ? `数据截至 ${formatTime(countMetric.data_as_of)}` : '';
     }
 
@@ -1444,6 +1662,189 @@
       $('competitiveRows').innerHTML = data.observations.length ? data.observations.map((item) => `<tr><td><strong>${escapeHtml(item.competitor_name)}</strong><div class="muted mono">${escapeHtml(item.competitor_sku)}</div></td><td>${item.subject_price} ${item.currency}</td><td>${item.competitor_price} ${item.currency}</td><td>${item.gap_amount} / ${item.gap_percent}%</td><td><span class="status ${item.position === 'our_price_higher' ? 'bad' : item.position === 'our_price_lower' ? 'ok' : 'info'}">${positionLabels[item.position]}</span></td><td>${item.actionable ? '<span class="status ok">可用于建议</span>' : `<span class="status warn">待验证</span><div class="muted">${escapeHtml(item.entity_match?.status || '未绑定')}</div>`}</td><td>${escapeHtml(item.evidence.source_type)}${item.evidence.is_estimate ? ' · 估算' : ''}</td><td>${formatTime(item.observed_at)}</td></tr>`).join('') : '<tr><td colspan="8"><div class="empty">该 SKU 暂无竞品观察</div></td></tr>';
       $('trendRows').innerHTML = data.trends.length ? data.trends.map((trend) => `<div class="notice" style="border-left-color:${trend.direction === 'up' ? 'var(--red)' : trend.direction === 'down' ? 'var(--teal)' : 'var(--blue)'}"><strong>${escapeHtml(trend.competitor_name)} · ${escapeHtml(trend.direction)}</strong><div>${trend.points.map((point) => `${formatTime(point.observed_at)}: ${point.competitor_price}`).join(' → ')}</div></div>`).join('') : '<div class="empty">至少同步两期数据后可形成趋势</div>';
       $('competitiveAsOf').textContent = data.data_as_of ? `数据截至 ${formatTime(data.data_as_of)}` : '';
+    }
+
+    // ---------- 知识库（M3：词条浏览/搜索/分页/详情 + 店铺长期记忆 + 图谱视图） ----------
+    let wikiPage = 0;           // 当前页码（0 起）
+    const WIKI_PAGE_SIZE = 50;  // 每页 50 条（分页修复：不再一次拉 200 截断）
+    let wikiKindFilter = null;  // 当前类型筛选
+    let memoryStoreFilter = '';
+
+    async function loadWiki() {
+      const [stats] = await Promise.all([
+        api('/v1/wiki/stats'),
+      ]);
+      renderWikiKpis(stats);
+      renderWikiNav();
+      await fetchWikiPage(0);
+      // 搜索命中切换：不自动改列表，仅提示可点搜索
+      $('wikiSearch').addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') doWikiSearch();
+      });
+      $('wikiSearchBtn').addEventListener('click', doWikiSearch);
+      $('refreshWiki').addEventListener('click', () => loadWiki().then(() => toast('知识库已刷新')));
+      $('wikiPrevPage').addEventListener('click', () => { if (wikiPage > 0) fetchWikiPage(wikiPage - 1); });
+      $('wikiNextPage').addEventListener('click', () => fetchWikiPage(wikiPage + 1));
+      $('wikiOpenGraph').addEventListener('click', async () => {
+        // /kg.html 已加 admin 鉴权，浏览器直开会 401；用 fetch(带 header) 取 Blob 再开
+        try {
+          const resp = await fetch('/kg.html', {
+            headers: { 'X-Admin-Id': state.adminId, 'X-Admin-Key': state.adminKey }
+          });
+          if (!resp.ok) throw new Error(`图谱加载失败 (${resp.status})`);
+          const blob = await resp.blob();
+          window.open(URL.createObjectURL(blob), '_blank');
+        } catch (error) {
+          toast(error.message || '图谱加载失败');
+        }
+      });
+      wireMemoryEvents();  // A5：店铺记忆面板事件（每次进知识库视图绑定一次）
+      // 图谱滞后提示：图谱是静态快照，知识与它可能不同步
+      try {
+        const graphStats = await api('/v1/graph/stats');
+        const wikiTotal = stats.total || 0;
+        const graphNodes = graphStats.total_nodes || 0;
+        if (Math.abs(graphNodes - wikiTotal) > 3) {
+          $('wikiGraphHint').textContent = `提示：图谱 ${graphNodes} 节点 vs 知识库 ${wikiTotal} 词条，差异较大，可能需要重跑导出（export_graph.py）`;
+        } else {
+          $('wikiGraphHint').textContent = `图谱 ${graphNodes} 节点，与知识库基本一致`;
+        }
+      } catch (error) {
+        $('wikiGraphHint').textContent = '图谱服务暂不可用（Neo4j 未启动？）——列表/详情不受影响';
+      }
+    }
+
+    function renderWikiKpis(stats) {
+      const kinds = stats.by_kind || {};
+      const total = stats.total || 0;
+      const chips = Object.entries(kinds).map(([k, v]) => `${k}: ${v}`).join(' · ');
+      $('wikiKpis').innerHTML = `<div class="kpi"><span class="label">词条总数</span><span class="value">${total}</span><span class="meta">${chips}</span></div>
+        <div class="kpi"><span class="label">数据来源</span><span class="value">${(stats.by_source && stats.by_source.runtime) || 0}</span><span class="meta">运行时知识（可编辑）</span></div>
+        <div class="kpi"><span class="label">资产层词条</span><span class="value">${(stats.by_source && stats.by_source.asset) || 0}</span><span class="meta">只读资产（02_clean）</span></div>
+        <div class="kpi"><span class="label">编辑通道</span><span class="value">生命周期</span><span class="meta">/v1/admin/knowledge</span></div>`;
+    }
+
+    function renderWikiNav() {
+      const kinds = ['rule', 'policy', 'script', 'faq', 'product', 'category', 'sku', 'attribute'];
+      const labels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+      $('wikiNav').innerHTML = kinds.map((k) => `<button class="button" data-wiki-kind="${k}">${labels[k] || k}</button>`).join('');
+      document.querySelectorAll('[data-wiki-kind]').forEach((node) => node.addEventListener('click', async () => {
+        const kind = node.dataset.wikiKind;
+        wikiKindFilter = kind;
+        wikiPage = 0;
+        await fetchWikiPage(0, kind);
+      }));
+    }
+
+    async function fetchWikiPage(page, kind) {
+      const kindParam = kind || wikiKindFilter;
+      const url = `/v1/wiki/items?limit=${WIKI_PAGE_SIZE}&offset=${page * WIKI_PAGE_SIZE}${kindParam ? `&kind=${kindParam}` : ''}`;
+      const items = await api(url);
+      const labels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+      const title = kindParam ? (labels[kindParam] || kindParam) : '全部词条';
+      renderWikiRows(items, title, `第 ${page + 1} 页 · 每页 ${WIKI_PAGE_SIZE} 条 · 当前 ${items.length} 条`);
+      // 分页按钮状态
+      $('wikiPrevPage').disabled = page <= 0;
+      $('wikiNextPage').disabled = items.length < WIKI_PAGE_SIZE;
+    }
+
+    function renderWikiRows(items, title, meta) {
+      $('wikiListTitle').textContent = title;
+      $('wikiListMeta').textContent = meta;
+      const kindLabels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+      const rows = items.map((item) => `<tr data-wiki-id="${item.id}" style="cursor:pointer"><td>${kindLabels[item.kind] || item.kind}</td><td>${escapeHtml(item.compiled_truth)}</td><td>${escapeHtml(item.scope)}</td><td><span class="status ${item.attributes.status === 'active' ? 'ok' : 'warn'}">${escapeHtml(item.attributes.status || 'active')}</span></td></tr>`).join('');
+      $('wikiRows').innerHTML = rows || '<tr><td colspan="4" class="empty">无词条</td></tr>';
+      document.querySelectorAll('[data-wiki-id]').forEach((node) => node.addEventListener('click', async () => {
+        const id = node.dataset.wikiId;
+        const item = await api(`/v1/wiki/items/${encodeURIComponent(id)}`);
+        renderWikiDetail(item);
+      }));
+    }
+
+    function renderWikiDetail(item) {
+      $('wikiDetailTitle').textContent = item.compiled_truth || item.id;
+      $('wikiDetailMeta').textContent = `${item.id} · ${item.kind} · ${item.scope}${item.scope_key !== 'all' ? ' · ' + item.scope_key : ''} · 来源 ${item.source}`;
+      const attrs = item.attributes || {};
+      const attrRows = Object.entries(attrs).filter(([k]) => !['question', 'answer', 'content', 'canonical_answer', 'content_summary', 'search_text', 'embedding'].includes(k)).map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(String(v))}</td></tr>`).join('');
+      const timeline = (item.timeline || []).map((e) => `<div class="activity"><span class="dot"></span><div><span class="mono">${escapeHtml(e.at)}</span> <strong>${escapeHtml(e.action)}</strong>${e.note ? ' — ' + escapeHtml(e.note) : ''}${e.source ? ' <span class="muted">(' + escapeHtml(e.source) + ')</span>' : ''}</div></div>`).join('') || '<span class="muted">只读资产，无演化历史</span>';
+      $('wikiDetail').innerHTML = `
+        <div><h3 style="margin:0 0 6px">当前结论</h3><p style="margin:0;line-height:1.7">${escapeHtml(item.compiled_truth)}</p></div>
+        <div><h3 style="margin:0 0 6px">属性</h3><div class="table-wrap"><table><thead><tr><th>字段</th><th>值</th></tr></thead><tbody>${attrRows || '<tr><td colspan="2" class="empty">无属性</td></tr>'}</tbody></table></div></div>
+        <div><h3 style="margin:0 0 6px">演化历史</h3>${timeline}</div>`;
+      $('wikiDetailPanel').style.display = '';
+    }
+
+    async function doWikiSearch() {
+      const q = $('wikiSearch').value.trim();
+      if (!q) return;
+      try {
+        // 双通道搜索：运行时知识表（编辑即时可搜）+ 资产层实体类，不依赖 Neo4j
+        const results = await api(`/v1/wiki/search?q=${encodeURIComponent(q)}&limit=20`);
+        const kindLabels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+        const rows = results.map((r) => `<tr data-wiki-search-id="${r.id}" style="cursor:pointer"><td>${escapeHtml(kindLabels[r.kind] || r.kind || r.category || '')}</td><td>${escapeHtml(r.compiled_truth || r.id)}</td></tr>`).join('');
+        $('wikiListTitle').textContent = `搜索「${q}」`;
+        $('wikiListMeta').textContent = `${results.length} 条（运行时知识表）`;
+        $('wikiRows').innerHTML = rows || '<tr><td colspan="4" class="empty">无结果（试试其他关键词）</td></tr>';
+        document.querySelectorAll('[data-wiki-search-id]').forEach((node) => node.addEventListener('click', async () => {
+          const id = node.dataset.wikiSearchId;
+          const item = await api(`/v1/wiki/items/${encodeURIComponent(id)}`);
+          renderWikiDetail(item);
+        }));
+      } catch (error) {
+        toast('知识搜索暂不可用：' + error.message);
+      }
+    }
+
+    async function loadMemory() {
+      const storeId = $('memoryQueryStoreId').value.trim() || memoryStoreFilter;
+      if (!storeId) return;
+      try {
+        const result = await api(`/v1/admin/knowledge/memory?store_id=${encodeURIComponent(storeId)}&limit=50`);
+        const categoryLabels = { buyer_preference: '买家偏好', frequent_issue: '高频问题', decision_note: '决策记录' };
+        const rows = (result.items || []).map((m) => {
+          const cat = (m.category || '').replace('记忆·', '');
+          const catLabel = categoryLabels[m.intent && m.intent.replace('memory-', '')] || cat;
+          return `<tr data-memory-id="${m.id}"><td>${escapeHtml(catLabel)}</td><td>${escapeHtml(m.answer)}</td><td>${escapeHtml(m.source || '')}</td><td>${escapeHtml((m.created_at || '').slice(0, 16))}</td><td><button class="button danger" data-memory-delete="${m.id}">删除</button></td></tr>`;
+        }).join('');
+        $('memoryRows').innerHTML = rows || '<tr><td colspan="5" class="empty">该店铺暂无记忆（先在上方记录）</td></tr>';
+        document.querySelectorAll('[data-memory-delete]').forEach((node) => node.addEventListener('click', async () => {
+          if (!confirm('确定删除这条记忆？')) return;
+          try {
+            await api(`/v1/admin/knowledge/memory/${encodeURIComponent(node.dataset.memoryDelete)}`, { method: 'DELETE' });
+            toast('记忆已删除');
+            await loadMemory();
+          } catch (error) { toast(error.message); }
+        }));
+      } catch (error) {
+        $('memoryRows').innerHTML = `<tr><td colspan="5" class="empty">记忆加载失败：${escapeHtml(error.message)}</td></tr>`;
+      }
+    }
+
+    function wireMemoryEvents() {
+      $('memoryRecordBtn').addEventListener('click', async () => {
+        const storeId = $('memoryStoreId').value.trim();
+        const fact = $('memoryFact').value.trim();
+        if (!storeId || !fact) return toast('店铺 ID 和记忆内容必填');
+        try {
+          const result = await api('/v1/admin/knowledge/memory', {
+            method: 'POST',
+            body: JSON.stringify({ store_id: storeId, fact, category: $('memoryCategory').value })
+          });
+          toast(`记忆已记录（${result.memory_id}）`);
+          $('memoryFact').value = '';
+          memoryStoreFilter = storeId;
+          $('memoryQueryStoreId').value = storeId;
+          await loadMemory();
+        } catch (error) { toast(error.message); }
+      });
+      $('memoryRecallBtn').addEventListener('click', async () => {
+        memoryStoreFilter = $('memoryQueryStoreId').value.trim();
+        if (memoryStoreFilter) await loadMemory();
+      });
+      $('memoryRefreshBtn').addEventListener('click', async () => {
+        memoryStoreFilter = $('memoryQueryStoreId').value.trim();
+        if (memoryStoreFilter) await loadMemory();
+      });
     }
 
     async function loadGovernance() {
@@ -1613,13 +2014,31 @@
 
     async function loadChannelConversations() {
       const mode = $('channelMode').value;
-      const [items, summary, outbox, jobSummary, agentJobs] = await Promise.all([
+      const [items, summary, outbox, jobSummary, agentJobs, adapters, knowledgeRollouts, sopRollouts] = await Promise.all([
         api(`/v1/integrations/taobao/conversations${mode ? `?owner_mode=${mode}` : ''}`),
         api('/v1/integrations/taobao/outbox/summary'),
         api('/v1/integrations/taobao/outbox?limit=100'),
         api('/v1/integrations/taobao/agent-jobs/summary'),
-        api('/v1/integrations/taobao/agent-jobs?limit=100')
+        api('/v1/integrations/taobao/agent-jobs?limit=100'),
+        api('/v1/channels/adapters'),
+        api('/v1/admin/knowledge-rollouts?limit=50'),
+        api('/v1/admin/sop-rollouts?limit=50')
       ]);
+      $('adapterRows').innerHTML = adapters.length ? adapters.map((item) => {
+        const features = [
+          item.features.signature_verification ? '验签' : null,
+          item.features.replay_protection ? '防重放' : null,
+          item.features.inbound_dedup ? '入站去重' : null,
+          item.features.outbound_idempotency ? '发送幂等' : null,
+          item.features.delivery_receipts ? '回执' : null
+        ].filter(Boolean).join(' · ');
+        return `<tr><td><strong>${escapeHtml(item.platform)}</strong><div class="muted">${escapeHtml(item.display_name)}</div></td><td class="mono">${escapeHtml(item.contract_version)} / ${escapeHtml(item.capability_version)}</td><td><span class="status ${item.virtual ? 'info' : 'ok'}">${item.virtual ? '模拟' : '真实'}</span></td><td class="muted">${features}</td><td class="muted">入 ${item.rate_limits.inbound_per_minute}/分 · 出 ${item.rate_limits.outbound_per_minute}/分 · ${item.rate_limits.enforced_by === 'adapter' ? '适配器执行' : '网关执行'}</td></tr>`;
+      }).join('') : '<tr><td colspan="5"><div class="empty">暂无注册渠道适配器</div></td></tr>';
+      const rollouts = [
+        ...knowledgeRollouts.map((item) => ({ ...item, kind: '知识' })),
+        ...sopRollouts.map((item) => ({ ...item, kind: 'SOP' }))
+      ].sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
+      $('rolloutRows').innerHTML = rollouts.length ? rollouts.map((item) => `<tr><td>${item.kind}</td><td class="mono">${escapeHtml(item.subject_key)}<div class="muted">候选 ${escapeHtml(item.candidate_id)}</div></td><td>${item.traffic_percentage}%</td><td><span class="status ${item.status === 'active' ? 'ok' : item.status === 'rolled_back' ? 'bad' : 'info'}">${escapeHtml(item.status)}</span></td><td>${formatTime(item.updated_at)}</td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">暂无灰度发布</div></td></tr>';
       const jobCounts = jobSummary.counts || {};
       const pendingJobs = Number(jobCounts.queued || 0) + Number(jobCounts.running || 0) + Number(jobCounts.retry || 0);
       $('agentJobKpis').innerHTML = [
@@ -1695,12 +2114,153 @@
       }));
     }
 
+    function renderForecasting() {
+      const facts = state.forecastDemand?.facts || [], forecast = state.forecastRun, plan = state.forecastPlan;
+      const quality = state.forecastDemand?.quality_summary || {};
+      $('forecastKpis').innerHTML = [
+        ['历史日', facts.length, `demand-v1 · ${quality.degraded ? '降级' : '标准'}`],
+        ['预测状态', forecast?.status || '未运行', forecast?.champion_model || '无 champion'],
+        ['计划质量', plan?.plan_quality || '无计划', plan?.quantity_status || '无建议'],
+        ['风险', plan?.risk_level || '-', `${state.forecastRisks.length} 个 SKU/仓级最新计划`]
+      ].map(([label,value,meta]) => `<div class="kpi"><span class="label">${escapeHtml(label)}</span><span class="value">${escapeHtml(value)}</span><span class="meta">${escapeHtml(meta)}</span></div>`).join('');
+      $('forecastDemandQuality').textContent = facts.length ? `${quality.degraded ? 'degraded' : 'standard'} · ${(quality.issue_codes || []).join(', ') || '无质量问题'}` : '尚无数据';
+      $('forecastDemandRows').innerHTML = facts.length ? facts.map((item) => `<tr><td><strong>${escapeHtml(item.business_date)}</strong><div>${escapeHtml(item.eligible_units ?? '-')} 件</div></td><td>${escapeHtml(item.order_count ?? '-')}</td><td>${escapeHtml(item.stockout_flag)}<div class="muted">可售 ${escapeHtml(item.available_stock ?? '未知')}</div></td><td>${(item.quality_flags || []).map(escapeHtml).join('<br>') || '-'}</td><td>${escapeHtml(item.demand_policy_version)} / ${escapeHtml(item.fact_version)}</td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">暂无历史需求事实</div></td></tr>';
+      $('forecastRunEvidence').textContent = forecast ? `${forecast.run_id} · ${forecast.forecast_policy_version} · ${forecast.status}` : '尚无固化 run';
+      const stockoutDates = plan?.stockout_dates || {};
+      const inventoryQuantile = plan?.risk_evidence?.selected_quantile || 'p80';
+      const inventoryProjection = new Map((plan?.risk_evidence?.inventory_projection || []).map((item) => [item.forecast_date, item]));
+      $('forecastPointRows').innerHTML = forecast?.points?.length ? forecast.points.map((point) => {
+        const crossings = Object.entries(stockoutDates).filter(([, value]) => value === point.forecast_date).map(([key]) => key.toUpperCase());
+        const projectedInventory = inventoryProjection.get(point.forecast_date)?.projected_inventory ?? '-';
+        return `<tr><td>${escapeHtml(point.forecast_date)}</td><td>${escapeHtml(point.p50)} / ${escapeHtml(point.p80)} / ${escapeHtml(point.p95)}</td><td>${escapeHtml(projectedInventory)}<div class="muted">${escapeHtml(inventoryQuantile.toUpperCase())} · 快照 ${escapeHtml(plan?.inventory_as_of || '-')}</div></td><td>${crossings.length ? crossings.map(escapeHtml).join(' / ') : '-'}</td></tr>`;
+      }).join('') : '<tr><td colspan="4"><div class="empty">暂无固化预测点</div></td></tr>';
+      $('forecastBacktestRows').innerHTML = forecast?.backtests?.length ? forecast.backtests.map((row) => `<tr><td><strong>${escapeHtml(row.model_name)}</strong><div class="muted">${escapeHtml(row.origin_date)}</div></td><td>${escapeHtml(row.training_end)}</td><td>${escapeHtml(row.forecast_start)} — ${escapeHtml(row.forecast_end)}</td><td>${row.failure_reason ? escapeHtml(row.failure_reason) : escapeHtml(prettyJson(row.metrics))}</td></tr>`).join('') : '<tr><td colspan="4"><div class="empty">暂无 rolling backtest</div></td></tr>';
+      $('forecastRiskDetail').innerHTML = plan ? `<div><strong>建议量</strong> ${escapeHtml(plan.recommended_order_qty ?? 'withheld')} · ${escapeHtml(plan.quantity_status)}</div><div><strong>库存</strong> on hand ${escapeHtml(plan.on_hand)} / reserved ${escapeHtml(plan.reserved)} / inbound ${escapeHtml(plan.inbound)} / available ${escapeHtml(plan.available)}</div><div><strong>预计缺货</strong> P50 ${escapeHtml(stockoutDates.p50 || '-')} / P80 ${escapeHtml(stockoutDates.p80 || '-')} / P95 ${escapeHtml(stockoutDates.p95 || '-')}</div><div><strong>风险</strong> ${escapeHtml(plan.risk_level)} · overstock ${plan.overstock_risk ? '是' : '否'}</div><div><strong>证据</strong> ${escapeHtml(plan.forecast_run_id)} / ${escapeHtml(plan.inventory_snapshot_hash)} / ${escapeHtml(plan.planning_policy_version)}</div><div><strong>质量</strong> ${escapeHtml(plan.plan_quality)} · ${(plan.quality_issues || []).map((item) => escapeHtml(item.code)).join(', ') || '无问题'}</div><details><summary>完整解释链</summary><pre class="json-view">${escapeHtml(prettyJson({ calculation_steps:plan.calculation_steps, assumptions:plan.assumptions, allocation_boundary:plan.allocation_boundary, forecast_evidence:plan.forecast_evidence, risk_evidence:plan.risk_evidence }))}</pre></details>` : '<div class="empty">暂无固化库存计划</div>';
+    }
+
+    async function loadForecasting() {
+      const store = $('forecastStore').value.trim(), sku = $('forecastSku').value.trim();
+      if (!store || !sku) return toast('请输入店铺 ID 和 SKU');
+      state.forecastDemand = await api(`/v1/forecasting/demand?store_id=${encodeURIComponent(store)}&sku_id=${encodeURIComponent(sku)}`);
+      const [forecast, plan, risks] = await Promise.allSettled([
+        api(`/v1/forecasting/skus/${encodeURIComponent(sku)}/forecast?store_id=${encodeURIComponent(store)}`),
+        api(`/v1/forecasting/skus/${encodeURIComponent(sku)}/inventory-plan?store_id=${encodeURIComponent(store)}`),
+        api(`/v1/forecasting/risks?store_id=${encodeURIComponent(store)}&sku_id=${encodeURIComponent(sku)}`)
+      ]);
+      state.forecastRun = forecast.status === 'fulfilled' ? forecast.value : null;
+      state.forecastPlan = plan.status === 'fulfilled' ? plan.value : null;
+      state.forecastRisks = risks.status === 'fulfilled' ? risks.value : [];
+      const failures = [forecast, plan, risks].filter((result) => result.status === 'rejected');
+      if (failures.length) toast(`部分预测证据加载失败：${failures.map((result) => result.reason?.message || '未知错误').join('；')}`);
+      renderForecasting();
+    }
+
+    async function runForecasting() {
+      const store = $('forecastStore').value.trim(), sku = $('forecastSku').value.trim();
+      if (!store || !sku) return toast('请输入店铺 ID 和 SKU');
+      const button = $('runForecast'); button.disabled = true;
+      try {
+        const result = await api('/v1/forecasting/runs', { method:'POST', body:JSON.stringify({ store_id:store, sku_id:sku }) });
+        toast(result.inventory_plan_status === 'created' ? '预测与库存计划已固化' : `预测已固化，库存计划不可用：${result.inventory_plan_error}`);
+        await loadForecasting();
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    }
+
+    const trafficNumber = (value) => value === null || value === undefined ? '-' : Number(value).toLocaleString('zh-CN', { maximumSignificantDigits:5 });
+
+    function trafficEvidenceRows() {
+      const rows = [...(state.trafficInsights?.insights || [])];
+      const detail = state.trafficExperimentDetail;
+      if (!detail?.experiment) return rows;
+      const candidate = { experiment:detail.experiment, windows:detail.windows || [], analysis:(detail.analysis_runs || [])[0] || null, allowed_transitions:detail.allowed_transitions || [] };
+      return [candidate, ...rows.filter((item) => item.experiment.experiment_id !== candidate.experiment.experiment_id)];
+    }
+
+    function renderTrafficLab() {
+      const rows = trafficEvidenceRows();
+      const selectedId = $('trafficExperiment').value.trim();
+      const blocked = rows.filter((item) => item.analysis?.evidence?.quality_gate?.status === 'blocked').length;
+      const experimentCount = new Set(rows.map((item) => item.experiment.experiment_id)).size;
+      $('trafficKpis').innerHTML = [
+        ['实验', experimentCount, '当前 SKU 的实验数'],
+        ['分析运行', rows.filter((item) => item.analysis).length, '不会在加载时自动新增'],
+        ['污染 / 阻断', blocked, '保留反证，不输出强结论'],
+        ['证据来源', '固化表', 'traffic_analysis_runs']
+      ].map(([label,value,meta]) => `<div class="kpi"><span class="label">${label}</span><span class="value">${escapeHtml(value)}</span><span class="meta">${escapeHtml(meta)}</span></div>`).join('');
+      $('trafficResultCount').textContent = `${rows.length} 项`;
+      $('trafficRows').innerHTML = rows.length ? rows.map((item) => {
+        const experiment = item.experiment, analysis = item.analysis;
+        const sample = analysis?.sample_size || {}, effect = analysis?.effect_estimate || {}, interval = analysis?.confidence_interval || {};
+        const lag = effect.lag_analysis || {}, gate = analysis?.evidence?.quality_gate || {};
+        const issues = (gate.issues || []).map((issue) => issue.code);
+        const limitations = (analysis?.counter_evidence?.analysis_limitations || []).map((entry) => entry.code);
+        const windows = item.windows || [], first = windows[0], last = windows[windows.length - 1];
+        return `<tr><td><strong class="mono">${escapeHtml(experiment.control_revision_id)}</strong><div>${escapeHtml(experiment.experiment_id)}</div><div class="muted">${escapeHtml(analysis?.analysis_run_id || '尚无分析')}</div></td><td><strong class="mono">${escapeHtml(experiment.treatment_revision_id)}</strong><div>${escapeHtml(experiment.primary_metric)}</div></td><td>${windows.length} 个<div class="muted">${formatTime(first?.window_start)} — ${formatTime(last?.window_end)}</div></td><td>C ${trafficNumber(sample.control?.impressions)} / T ${trafficNumber(sample.treatment?.impressions)}<div class="muted">桶 ${sample.control?.bucket_count ?? '-'} / ${sample.treatment?.bucket_count ?? '-'}</div></td><td>${trafficNumber(effect.absolute)}<div class="muted">${trafficNumber(effect.control)} → ${trafficNumber(effect.treatment)} · ${escapeHtml(effect.direction || '-')}</div></td><td>[${trafficNumber(interval.low)}, ${trafficNumber(interval.high)}]<div class="muted">含 0：${interval.includes_zero === true ? '是' : interval.includes_zero === false ? '否' : '-'}</div></td><td>${escapeHtml(lag.status || '-')}<div class="muted">最佳 ${lag.best_supported_lag_minutes ?? '-'} 分钟</div></td><td>${issues.length ? issues.map(escapeHtml).join('<br>') : '<span class="status ok">无污染</span>'}</td><td>${limitations.length ? limitations.map(escapeHtml).join('<br>') : '-'}<div class="muted">${(analysis?.counter_evidence?.issues || []).length} 项结构化反证</div></td><td><button class="button small" data-traffic-experiment="${escapeHtml(experiment.experiment_id)}">选择</button></td></tr>`;
+      }).join('') : '<tr><td colspan="10"><div class="empty">暂无固化分析；请先创建实验，管理员再显式运行分析。</div></td></tr>';
+      $('trafficRows').closest('.table-wrap').scrollLeft = 0;
+      document.querySelectorAll('[data-traffic-experiment]').forEach((node) => node.addEventListener('click', () => {
+        $('trafficExperiment').value = node.dataset.trafficExperiment;
+        loadTrafficLab().catch((error) => toast(error.message));
+      }));
+      const selected = rows.find((item) => item.experiment.experiment_id === selectedId) || rows[0];
+      const selectedExperiment = selected?.experiment || null;
+      const transitionLabels = { ready:'准备就绪', running:'开始运行', paused:'暂停', completed:'完成', invalid:'标记无效' };
+      const allowedTransitions = selected?.allowed_transitions || [];
+      $('trafficTransitionStatus').innerHTML = allowedTransitions.length
+        ? allowedTransitions.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(transitionLabels[status] || status)}</option>`).join('')
+        : '<option value="">无可用状态迁移</option>';
+      $('transitionTrafficExperiment').disabled = !selectedExperiment || !allowedTransitions.length;
+      $('trafficEndedAt').disabled = $('trafficTransitionStatus').value !== 'completed';
+      $('analyzeTrafficExperiment').disabled = selectedExperiment?.status !== 'completed';
+      $('trafficDetail').innerHTML = selected ? `<div class="panel-head"><h3>${escapeHtml(selected.experiment.experiment_id)}</h3><span class="status ${statusClass(selected.analysis?.evidence?.quality_gate?.status || selected.experiment.status)}">${escapeHtml(selected.analysis?.evidence?.quality_gate?.status || selected.experiment.status)}</span></div><div class="panel-body"><pre class="json-view">${escapeHtml(prettyJson(selected))}</pre></div>` : '<div class="empty">选择实验查看完整结构化证据</div>';
+    }
+
+    async function loadTrafficLab() {
+      const sku = $('trafficSku').value.trim(), store = $('trafficStore').value.trim();
+      if (!sku) return toast('请输入 SKU');
+      const query = store ? `?store_id=${encodeURIComponent(store)}` : '';
+      state.trafficInsights = await api(`/v1/traffic-lab/items/${encodeURIComponent(sku)}/insights${query}`);
+      const experimentId = $('trafficExperiment').value.trim();
+      state.trafficExperimentDetail = experimentId ? await api(`/v1/traffic-lab/experiments/${encodeURIComponent(experimentId)}`) : null;
+      renderTrafficLab();
+    }
+
+    async function analyzeTrafficExperiment() {
+      const experimentId = $('trafficExperiment').value.trim();
+      if (!experimentId) return toast('请先选择实验');
+      const button = $('analyzeTrafficExperiment'); button.disabled = true;
+      try {
+        await api(`/v1/traffic-lab/experiments/${encodeURIComponent(experimentId)}/analyze`, { method:'POST' });
+        await loadTrafficLab();
+        toast('分析已由管理员显式触发并固化');
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    }
+
+    async function transitionTrafficExperiment() {
+      const experiment = state.trafficExperimentDetail?.experiment;
+      if (!experiment) return toast('请先查询并选择实验');
+      const status = $('trafficTransitionStatus').value;
+      const payload = { status, expected_version:Number(experiment.record_version) };
+      const endedAt = $('trafficEndedAt').value;
+      if (status === 'completed' && endedAt) payload.ended_at = new Date(endedAt).toISOString();
+      const button = $('transitionTrafficExperiment'); button.disabled = true;
+      try {
+        await api(`/v1/traffic-lab/experiments/${encodeURIComponent(experiment.experiment_id)}/transition`, { method:'POST', body:JSON.stringify(payload) });
+        await loadTrafficLab();
+        toast(`实验状态已推进为 ${status}`);
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    }
+
     const simulationModuleNames = {
       catalog:'商品', orders:'订单', inventory:'库存', metrics:'经营指标',
       competitive_intelligence:'竞品分析', competitive_monitoring:'竞品监控',
       customer_service:'智能客服', order_agent:'订单 Agent', handoff_dispatch:'人工派单',
       admin_console:'后台管理', tenant_isolation:'租户隔离', connector_contract:'连接器',
-      customer_service_evaluation:'客服评测'
+      customer_service_evaluation:'客服评测', marketing:'营销投放', finance:'利润对账',
+      ops_assistant:'运营辅助', traffic_lab:'流量实验', forecasting:'需求预测'
     };
     const simulationStatusNames = { not_run:'未运行', passed:'通过', failed:'失败', skipped:'跳过' };
     const prettyJson = (value) => JSON.stringify(value, null, 2);
@@ -1781,13 +2341,49 @@
         state.selectedSimulationScenario = state.simulationReport.scenarios.find((item) => item.status !== 'passed')?.id || 'D01';
         $('simulationStatusFilter').value = '';
         renderSimulation();
-        toast(state.simulationReport.passed ? '13 个场景全部通过' : '场景运行完成，存在失败项');
+        toast(state.simulationReport.passed ? `${state.simulationReport.summary.total} 个场景全部通过` : '场景运行完成，存在失败项');
       } catch (error) {
         toast(error.message);
       } finally {
         button.disabled = false;
         button.textContent = '运行全部场景';
       }
+    }
+
+    async function loadOpsAssistant() {
+      const datasetKey = $('opsDatasetKey').value.trim();
+      const storeId = $('opsStore').value.trim();
+      const query = new URLSearchParams();
+      if (datasetKey) query.set('dataset_key', datasetKey);
+      if (storeId) query.set('store_id', storeId);
+      const [records, report] = await Promise.all([
+        api(`/v1/ops-assistant/records?${query.toString()}`),
+        api('/v1/ops-assistant/reports/analysis', {
+          method:'POST',
+          body:JSON.stringify({ dataset_key:datasetKey || null, store_id:storeId || null })
+        })
+      ]);
+      state.opsRecords = records;
+      state.opsReport = report;
+      const totals = report.totals || {};
+      $('opsKpis').innerHTML = [
+        ['运营记录', report.data_quality?.record_count || 0, `${report.data_quality?.source_formats?.join(' / ') || '暂无来源'} · 数值由代码计算`],
+        ['访客 / 订单', `${totals.visitors || 0} / ${totals.orders || 0}`, `整体转化率 ${pct(totals.conversion_rate)}`],
+        ['销售额', money(totals.sales_amount), `客单价 ${totals.average_order_value === null ? '-' : money(totals.average_order_value)}`],
+        ['推广花费', money(totals.ad_spend), `投产比 ${totals.roi || '-'}`]
+      ].map(([label,value,meta]) => `<div class="kpi"><span class="label">${escapeHtml(label)}</span><span class="value">${escapeHtml(value)}</span><span class="meta">${escapeHtml(meta)}</span></div>`).join('');
+      $('opsRecordMeta').textContent = `${records.length} 条结构化记录 · ${report.action_boundary || ''}`;
+      $('opsRecordRows').innerHTML = records.length ? records.map((item) => `<tr><td>${escapeHtml(item.record_date)}</td><td><strong>${escapeHtml(item.channel)}</strong></td><td>${item.visitors}</td><td>${item.orders}</td><td>${money(item.sales_amount)}</td><td>${money(item.ad_spend)}</td><td>${pct(item.conversion_rate)}</td><td><span class="status ${item.source_format === 'form' ? 'warn' : 'info'}">${escapeHtml(item.source_format)}</span><div class="muted">v${item.version}</div></td></tr>`).join('') : '<tr><td colspan="8"><div class="empty">暂无运营数据，请上传 CSV / JSON 或使用表单录入。</div></td></tr>';
+      const period = report.period || {};
+      $('opsReportMeta').textContent = `${period.start_date || '-'} 至 ${period.end_date || '-'} · ${report.narrative_generator || 'disabled'}`;
+      $('opsReportSummary').innerHTML = (report.summary || []).map((line) => `<div class="notice">${escapeHtml(line)}</div>`).join('') || '<div class="empty">暂无数据解读</div>';
+      $('opsReportNarrative').innerHTML = report.narrative ? `<div class="notice" style="border-left-color:var(--blue)"><strong>模型辅助解读</strong><div>${escapeHtml(report.narrative)}</div></div>` : '<div class="muted">当前报告使用代码化摘要，模型解读未启用或已安全降级。</div>';
+      const trendHtml = (report.trends || []).map((item) => {
+        const direction = item.direction === 'up' ? '上升' : item.direction === 'down' ? '下降' : '持平';
+        return `<div class="notice"><strong>${escapeHtml(item.label)} · ${direction}</strong><div>${escapeHtml(item.first_half)} → ${escapeHtml(item.second_half)}${item.change_pct === null ? '' : ` · ${escapeHtml(item.change_pct)}%`}</div></div>`;
+      }).join('');
+      const findingHtml = (report.findings || []).map((item) => `<div class="notice" style="border-left-color:${item.severity === 'high' ? 'var(--red)' : item.severity === 'medium' ? 'var(--amber)' : 'var(--teal)'}"><div><strong>${escapeHtml(item.code)}</strong> <span class="status ${item.severity === 'high' ? 'bad' : item.severity === 'medium' ? 'warn' : 'info'}">${escapeHtml(item.severity)}</span></div><div>${escapeHtml(item.recommendation)}</div></div>`).join('');
+      $('opsReportFindings').innerHTML = trendHtml + findingHtml || '<div class="empty">暂无趋势或优化建议</div>';
     }
 
     async function loadMarketing() {
@@ -1905,7 +2501,13 @@
         const runtimeInfo = runtime[item.id]
           ? `<div class="muted">运行 ${runtime[item.id].samples} 次 · 失败率 ${pct(runtime[item.id].failure_rate)} · 严重 ${runtime[item.id].severe_errors}</div>`
           : '';
-        return `<tr><td><strong>${escapeHtml(item.release_key)} v${item.version}</strong><div class="mono muted">${escapeHtml(item.id)}</div></td><td>${escapeHtml(item.platform)} · ${escapeHtml(item.store_id)}<div class="muted">${escapeHtml(item.intent_allowlist.join(', '))}</div></td><td>${escapeHtml(item.mode)} · ${item.traffic_percentage}%<div class="muted">最高风险 ${escapeHtml(item.max_risk_level)}</div></td><td>${evaluation}${runtimeInfo}</td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="muted">锁 ${item.record_version}</div></td><td>${actions.map(([action,label]) => `<button class="button small ${action === 'retire' ? 'danger' : ''}" data-release-action="${action}" data-release-id="${item.id}" data-release-version="${item.record_version}">${label}</button>`).join(' ') || '-'}</td></tr>`;
+        const nightInfo = item.night_mode
+          ? `<div class="muted">夜间 ${escapeHtml(item.night_mode)} · ${escapeHtml(item.night_window_start_utc)}-${escapeHtml(item.night_window_end_utc)} UTC</div>`
+          : '';
+        const sopInfo = item.sop_allowlist
+          ? `<div class="muted">SOP 白名单 ${item.sop_allowlist.length} 项</div>`
+          : '';
+        return `<tr><td><strong>${escapeHtml(item.release_key)} v${item.version}</strong><div class="mono muted">${escapeHtml(item.id)}</div></td><td>${escapeHtml(item.platform)} · ${escapeHtml(item.store_id)}<div class="muted">${escapeHtml(item.intent_allowlist.join(', '))}</div></td><td>${escapeHtml(item.mode)} · ${item.traffic_percentage}%<div class="muted">最高风险 ${escapeHtml(item.max_risk_level)}</div>${nightInfo}${sopInfo}</td><td>${evaluation}${runtimeInfo}</td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="muted">锁 ${item.record_version}</div></td><td>${actions.map(([action,label]) => `<button class="button small ${action === 'retire' ? 'danger' : ''}" data-release-action="${action}" data-release-id="${item.id}" data-release-version="${item.record_version}">${label}</button>`).join(' ') || '-'}</td></tr>`;
       }).join('') : '<tr><td colspan="6"><div class="empty">暂无发布策略</div></td></tr>';
 
       document.querySelectorAll('[data-release-action]').forEach((node) => node.addEventListener('click', async () => {
@@ -1939,11 +2541,15 @@
       if (view === 'overview') return loadOverview();
       if (view === 'service') return Promise.all([loadConversations(), loadHandoffs()]);
       if (view === 'commerce') return loadCommerce();
+      if (view === 'forecasting') return loadForecasting();
       if (view === 'orders') return loadOrders();
       if (view === 'competitive') return loadCompetitive();
+      if (view === 'ops') return loadOpsAssistant();
+      if (view === 'traffic-lab') return loadTrafficLab();
       if (view === 'marketing') return loadMarketing();
       if (view === 'finance') return loadFinance();
       if (view === 'knowledge') return loadGovernance();
+      if (view === 'wiki') return loadWiki();
       if (view === 'quality') return loadQuality();
       if (view === 'evaluations') return loadEvaluations();
       if (view === 'simulation') return loadSimulation();
@@ -1956,6 +2562,135 @@
     document.querySelectorAll('.nav button').forEach((node) => node.addEventListener('click', () => switchView(node.dataset.view)));
     document.querySelectorAll('[data-go]').forEach((node) => node.addEventListener('click', () => switchView(node.dataset.go)));
     $('refreshButton').addEventListener('click', () => loadView(state.currentView).then(() => toast('数据已刷新')).catch((error) => toast(error.message)));
+    $('refreshOpsAssistant').addEventListener('click', () => loadOpsAssistant().catch((error) => toast(error.message)));
+    $('opsDatasetFile').addEventListener('change', () => {
+      const name = $('opsDatasetFile').files?.[0]?.name?.toLowerCase() || '';
+      if (name.endsWith('.json')) $('opsSourceFormat').value = 'json';
+      if (name.endsWith('.csv')) $('opsSourceFormat').value = 'csv';
+    });
+    $('opsImportForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const file = $('opsDatasetFile').files?.[0];
+      if (!file) return toast('请选择 CSV 或 JSON 文件');
+      const datasetKey = $('opsDatasetKey').value.trim();
+      const storeId = $('opsStore').value.trim();
+      const format = $('opsSourceFormat').value;
+      const button = $('importOpsDataset');
+      button.disabled = true;
+      try {
+        const result = await api(`/v1/ops-assistant/datasets/import?dataset_key=${encodeURIComponent(datasetKey)}&store_id=${encodeURIComponent(storeId)}&source_format=${encodeURIComponent(format)}`, {
+          method:'POST',
+          headers:{'Content-Type':format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json'},
+          body:await file.text()
+        });
+        const rejected = result.rejected_rows ? `<div class="muted">拒绝 ${result.rejected_rows} 行：${result.rejected.slice(0, 3).map((item) => `#${item.row} ${escapeHtml(item.reason)}`).join('；')}</div>` : '';
+        $('opsImportResult').innerHTML = `<strong>已解析 ${result.total_rows} 行，接受 ${result.accepted_rows} 行</strong><div>新增或更新 ${result.applied} 行，幂等 ${result.idempotent} 行。</div>${rejected}`;
+        toast('运营数据导入完成');
+        await loadOpsAssistant();
+      } catch (error) {
+        $('opsImportResult').textContent = error.message;
+        toast(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $('opsRecordForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const result = await api('/v1/ops-assistant/records', {
+          method:'POST',
+          body:JSON.stringify({
+            dataset_key:$('opsDatasetKey').value.trim(),
+            store_id:$('opsStore').value.trim(),
+            record_date:$('opsRecordDate').value,
+            channel:$('opsChannel').value.trim(),
+            visitors:Number($('opsVisitors').value),
+            orders:Number($('opsOrders').value),
+            sales_amount:$('opsSales').value,
+            ad_spend:$('opsSpend').value,
+            source_format:'form'
+          })
+        });
+        toast(result.write_status === 'idempotent' ? '记录未变化，已按幂等处理' : `运营记录已保存为 v${result.version}`);
+        await loadOpsAssistant();
+      } catch (error) { toast(error.message); }
+    });
+    function renderOpsCopyResults(result) {
+      const generators = new Set(result.variants.map((item) => item.generator));
+      const generationMode = generators.size > 1 ? '模型 / 模板混合' : generators.has('model') ? '模型生成' : '模板安全降级';
+      $('opsCopyMeta').textContent = `${result.batch_size} 条 · ${generationMode} · ${result.length_range[0]}–${result.length_range[1]} 字`;
+      $('opsCopyResults').innerHTML = result.variants.map((item, index) => { const riskLabel = item.rendered_risk_terms?.length ? '文案命中风险词，需复核' : item.source_risk_terms?.length ? '商品输入命中风险词，需复核' : '未命中绝对化风险词'; return `<article class="copy-result-card"><h4>${escapeHtml(item.title)}</h4><textarea class="input" id="opsCopyEdit-${index}" aria-label="编辑 ${escapeHtml(item.style_label)} 文案">${escapeHtml(item.body)}</textarea><div class="copy-result-meta"><span class="status info">${escapeHtml(item.style_label)}</span><span class="status ${item.needs_review ? 'warn' : 'ok'}">${riskLabel}</span><span class="muted">${escapeHtml(item.generator)} · ${item.char_count} 字</span></div><button class="button small" type="button" data-regenerate-copy="${index}">按修改内容重新生成</button></article>`; }).join('');
+      document.querySelectorAll('[data-regenerate-copy]').forEach((node) => node.addEventListener('click', async () => {
+        const index = Number(node.dataset.regenerateCopy);
+        const current = state.opsCopy.variants[index];
+        const editedCopy = $(`opsCopyEdit-${index}`).value.trim();
+        if (!editedCopy) return toast('修改后的文案不能为空');
+        node.disabled = true;
+        try {
+          const regenerated = await api('/v1/ops-assistant/copywriting/regenerate', {
+            method:'POST',
+            body:JSON.stringify({ ...state.opsCopyRequest, styles:[current.style], variants_per_style:1, edited_copy:editedCopy })
+          });
+          state.opsCopy.variants[index] = regenerated.variants[0];
+          renderOpsCopyResults(state.opsCopy);
+          toast('已基于修改内容重新生成');
+        } catch (error) { toast(error.message); }
+        finally { node.disabled = false; }
+      }));
+    }
+    function selectedOpsCopyStyles() {
+      return Array.from(document.querySelectorAll('.ops-copy-style:checked')).map((node) => node.value);
+    }
+    document.querySelectorAll('.ops-copy-style').forEach((node) => node.addEventListener('change', () => {
+      if (selectedOpsCopyStyles().length > 5) {
+        node.checked = false;
+        toast('一次最多选择 5 种文案风格');
+      }
+    }));
+    $('opsCopyForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const styles = selectedOpsCopyStyles();
+      const variantsPerStyle = Number($('opsVariantsPerStyle').value);
+      if (!styles.length) return toast('至少选择一种文案风格');
+      if (styles.length > 5) return toast('一次最多选择 5 种文案风格');
+      if (styles.length * variantsPerStyle > 9) return toast('小批量生成最多 9 条候选文案');
+      const button = $('generateOpsCopy');
+      const results = $('opsCopyResults');
+      button.disabled = true;
+      button.textContent = '生成中…';
+      $('opsCopyMeta').textContent = `正在生成 ${styles.length * variantsPerStyle} 条候选文案`;
+      results.setAttribute('aria-busy', 'true');
+      results.innerHTML = '<div class="empty" role="status">模型正在生成，请稍候…</div>';
+      try {
+        const sellingPoints = $('opsSellingPoints').value.split('\n').map((item) => item.trim()).filter(Boolean);
+        state.opsCopyRequest = {
+          store_id:$('opsStore').value.trim(),
+          product_name:$('opsProductName').value.trim(),
+          selling_points:sellingPoints,
+          price:$('opsPrice').value || null,
+          target_audience:$('opsAudience').value.trim() || null,
+          styles,
+          variants_per_style:variantsPerStyle,
+          length:$('opsCopyLength').value
+        };
+        const result = await api('/v1/ops-assistant/copywriting/generate', {
+          method:'POST',
+          body:JSON.stringify(state.opsCopyRequest)
+        });
+        state.opsCopy = result;
+        renderOpsCopyResults(result);
+        toast(`已生成 ${result.batch_size} 条候选文案`);
+      } catch (error) {
+        $('opsCopyMeta').textContent = '生成失败';
+        results.textContent = error.message;
+        toast(error.message);
+      }
+      finally {
+        results.setAttribute('aria-busy', 'false');
+        button.disabled = false;
+        button.textContent = '生成候选文案';
+      }
+    });
     $('refreshMarketing').addEventListener('click', () => loadMarketing().catch((error) => toast(error.message)));
     $('marketingStore').addEventListener('change', () => loadMarketing().catch((error) => toast(error.message)));
     $('marketingDraftForm').addEventListener('submit', async (event) => {
@@ -1982,6 +2717,13 @@
       finally { button.disabled = false; }
     });
     $('runVirtualSimulation').addEventListener('click', () => runVirtualSimulation());
+    $('loadForecastEvidence').addEventListener('click', () => loadForecasting().catch((error) => toast(error.message)));
+    $('runForecast').addEventListener('click', () => runForecasting());
+    $('loadTrafficInsights').addEventListener('click', () => loadTrafficLab().catch((error) => toast(error.message)));
+    $('trafficTransitionStatus').addEventListener('change', () => { $('trafficEndedAt').disabled = $('trafficTransitionStatus').value !== 'completed'; });
+    $('transitionTrafficExperiment').addEventListener('click', () => transitionTrafficExperiment());
+    $('analyzeTrafficExperiment').addEventListener('click', () => analyzeTrafficExperiment());
+    $('overviewScope').addEventListener('change', () => loadOverview().catch((error) => toast(error.message)));
     ['simulationModuleFilter','simulationStatusFilter'].forEach((id) => $(id).addEventListener('change', renderSimulation));
     $('searchConversations').addEventListener('click', () => loadConversations().catch((error) => toast(error.message)));
     $('refreshHandoffs').addEventListener('click', () => loadHandoffs().catch((error) => toast(error.message)));
@@ -2141,6 +2883,7 @@
     });
     $('filterCommerce').addEventListener('click', () => loadCommerce().catch((error) => toast(error.message)));
     $('filterOrders').addEventListener('click', () => loadOrders().catch((error) => toast(error.message)));
+    $('orderServiceScope').addEventListener('change', () => loadOrders().catch((error) => toast(error.message)));
     $('analyzeSku').addEventListener('click', () => analyzeSku().catch((error) => toast(error.message)));
     $('refreshCompetitiveMatches').addEventListener('click', () => loadCompetitive().catch((error) => toast(error.message)));
     $('competitiveMatchStatus').addEventListener('change', () => loadCompetitive().catch((error) => toast(error.message)));
@@ -2351,6 +3094,13 @@
         min_replay_cases:Number($('releaseMinCases').value), max_replay_failure_rate:Number($('releaseReplayRate').value), max_replay_severe_errors:0,
         runtime_min_samples:Number($('releaseRuntimeSamples').value), max_runtime_failure_rate:Number($('releaseRuntimeRate').value), max_runtime_severe_errors:0
       };
+      if ($('releaseNightMode').value) {
+        payload.night_mode = $('releaseNightMode').value;
+        payload.night_window_start_utc = $('releaseNightStart').value;
+        payload.night_window_end_utc = $('releaseNightEnd').value;
+      }
+      const sopAllowlist = $('releaseSopAllowlist').value.split(',').map((item) => item.trim()).filter(Boolean);
+      if (sopAllowlist.length) payload.sop_allowlist = sopAllowlist;
       try {
         await api('/v1/admin/releases', { method:'POST', body:JSON.stringify(payload) });
         toast('发布策略草稿已创建'); await loadReleases();
@@ -2491,6 +3241,7 @@
         const result = await localTestApi('/v1/test/customer-chat', { method:'POST', body:JSON.stringify({ session_id:state.customerTestSessionId, message, context:{ shop_id:'qingchuan-flagship-001', sku_id:'QC-AF5-WHITE' } }) });
         renderCustomerTestResult(result);
         $('serviceScope').value = 'simulation';
+        $('orderServiceScope').value = 'simulation';
         await Promise.all([loadConversations(), loadHandoffs()]);
       } catch (error) { toast(error.message); } finally { $('sendChat').disabled = false; }
     });
