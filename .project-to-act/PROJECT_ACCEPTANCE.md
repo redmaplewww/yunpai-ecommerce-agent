@@ -5,6 +5,52 @@
 
 ## 当前验收结论
 
+- 结论：2026-08-21 新增现场预置经营数据接口 `POST /v1/simulations/virtual-store/load`。请求必须显式携带
+  `confirm_virtual=true`，默认 `include_customer_service=false`，只通过现有领域服务幂等装载内置脱敏 fixture，避免
+  现场核心数据装载依赖历史客服会话或 LLM；返回 `virtual=true`、`production_claim=false`。`.venv` 定向测试
+  `2 passed`；运行实例 `127.0.0.1:8092` 实测返回 200，装载商品 6、库存 10、订单 8，重放后对应查询仍为
+  6/10/8 且写入状态为幂等。初次实现曾因历史会话 scope 冲突返回 500，已通过默认跳过客服演示并显式保留开关收口；
+  不代表真实电商平台或客户数据库已接入。证据 E-20260821-012。
+
+- 结论：2026-08-20 已根据当前源码、运行实例 `/openapi.json`、数据库只读盘点和电商后台接入指南，整理现场接入手册
+  `docs/handoff/ecommerce-backend/ONSITE_DATA_INTERFACE_MAP_20260820.md`。手册覆盖服务健康/鉴权、Connector
+  统一协议、PullRecord 版本与幂等、当前虚拟 Connector、商品/库存/订单/物流售后/竞品/营销/财务/指标/预测/
+  流量实验/运营助手/淘宝客服/人工接管/只读工作台等模块的接口目录，并明确当前没有真实外部 Connector、客户
+  数据库 DSN 和通用真实文件导入接口。已补充现场资料清单、G1-G12 验收顺序和真实/虚拟边界。该文档是现场联调
+  交接材料，不代表真实平台已经接通或生产验收通过。证据 E-20260820-011。
+
+- 结论：2026-08-20 通过 GitHub API 只读获取 `main` 上的
+  `docs/handoff/ecommerce-backend/DATABASE_INTEGRATION_GUIDE.md`（文件 SHA
+  `b346b60`）并按其管理接口做本机核验。当前运行提交仍为
+  `feature/workspace-agent-pr11-pr12@90c76c4`：Connector 目录只有
+  `virtual_taobao`；其 `POST /v1/connectors/virtual_taobao/test` 返回 200 且明确为
+  `mode=virtual`、不访问外部系统；未注册的 `customer-db` 返回 404。运行库为内部
+  `agent.sqlite3`（94 张表）和独立 `checkpoints.sqlite3`，`readonly-data/readiness` 对
+  operational 店铺返回 8 个域缺失、4 个开放缺口。结论：当前没有真实电商后台接口或 DSN 配置，
+  未执行任何外部连接；真实接入仍需客户专属 Connector、授权、字段字典、脱敏样本和增量契约。
+  证据 E-20260820-010。
+
+- 结论：2026-08-20 使用本机 `llm-api-config` 受管 `glm` 配置档接入当前分支。凭据通过
+  `.env.local` 注入并被 Git 忽略，启动包装器仅在进程内映射为项目所需的 `MODEL_*` 变量；
+  Coding Plan 约束已显式设置为允许且非流式。隔离数据目录的真实 `model-probe` 返回成功，
+  延迟约 920 ms；正式 8092 服务健康状态为 `model_enabled=true`、`model_ok=true`，模型配置为
+  `glm-5.2`，`/ready` 返回 200。未记录密钥或模型响应正文。证据 E-20260820-009。
+
+- 结论：2026-08-20 按用户要求将本机工作台改为管理员免密进入：部署包装脚本设置
+  `ADMIN_AUTH_REQUIRED=false`，服务仍仅绑定 `127.0.0.1:8092`，客户侧 `AUTH_REQUIRED`
+  保持开启。重启后 `/admin`、`/health`、`/ready` 和未携带管理员密钥的
+  `/v1/admin/workspace/conversations` 均返回 200；模型仍为本地禁用/mock。该设置仅适合本机
+  回环访问，不代表生产安全配置。证据 E-20260820-008。
+
+- 结论：2026-08-20 已从 `a1024053774/yunpai-ecommerce-agent` 的
+  `feature/workspace-agent-pr11-pr12` 部署当前提交 `90c76c4`。Python 3.12 虚拟环境和
+  editable 依赖安装通过；隔离运行目录初始化、schema v35 和虚拟晴川店铺装载通过；工作台/API
+  相关定向测试 `98 passed in 343.84s`。服务以回环地址 `127.0.0.1:8092` 启动，模型保持禁用
+  且为本地 mock，`/health`、`/ready`、`/admin`、`/admin/advanced`、`/docs` 和
+  `/openapi.json` 返回 200，未认证工作台 API 返回 401。8091 已被现有 Docker 容器占用，
+  因此未停止既有服务或复用其端口。全量 pytest 在约 6% 处因耗时过长中止，不计为通过；真实模型、
+  真实平台、长稳和生产 Gate 未验收。证据 E-20260820-007。
+
 - 结论：2026-08-20 统筹 Agent 交测分支已补齐可分发的晴川演示数据启动路径，运行代码对象为
   `9f245da`。维护者本机 `data-workspace-agent/`、SQLite、会话、审计和真实密钥均不进入 Git；
   已跟踪 fixture 随分支分发，模板默认在每位测试者自己的本地库执行

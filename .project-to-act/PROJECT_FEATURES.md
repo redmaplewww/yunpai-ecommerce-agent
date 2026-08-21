@@ -55,6 +55,7 @@
 | F-208 报表/文件只读兜底接入 | P1 | 已规划 | 客户导出权限 | 在 API 暂不可用时，可校验导入平台报表并记录来源、时间、店铺、字段版本和重跑结果；明确不支持实时客服接管 | 首批订单、商品、库存、经营指标、推广、退款、收入和客服话术等只读样本已收到；字段白名单、脱敏、版本契约和正式导入实现归 F-323，当前不代表实时/API 接入 |
 | F-209 RPA 合规例外路线 | P2 | 候选 | 法务评审、平台许可、客户书面授权 | 仅在官方书面允许且无可用 API 时评估；不得依赖 Cookie 抓取、绕过风控或隐藏自动化，必须可随时人工停用 | 无，非产品主路线 |
 | F-210 连接能力注册表与联调验收 | P0 | 进行中 | F-201 至 F-209 | 每个连接器声明可读/可写数据域、客服能力、权限、限流、错误、降级和验收证据；未声明能力不得被上层调用 | 淘宝 capability API 已声明官方接入模型、四个接口、平台分配参数和运行门禁；真实控制台证据待补 |
+| F-211 现场预置经营数据接口 | P1 | 已完成 | F-121、F-301 至 F-309 | 管理员可显式确认虚拟数据后，只装载可重复使用的商品/库存/订单及配套经营演示数据；默认不依赖客服会话或模型；返回来源和生产声明边界；重复调用幂等 | `POST /v1/simulations/virtual-store/load`、`src/ecommerce_agent/simulation_api.py`、`tests/test_virtual_store_simulation.py`；本机 8092 运行验证 6 商品/10 库存/8 订单、重放幂等，证据 E-20260821-012 |
 | F-301 全域业务模块注册表 | P0 | 已完成 | F-001 | 商品、订单、仓储、竞品、营销、财务、指标和客服声明职责、边界、状态与 Agent 工具，API 状态不虚报 | `src/ecommerce_agent/business/registry.py`、`GET /v1/modules`、`tests/test_operations_modules.py` |
 | F-302 统一 Connector SDK 与淘宝虚拟接口 | P0 | 已完成 | F-003 | 统一能力、连接测试、拉取、Webhook、动作、验证契约；虚拟实现无外部网络、显式标识、支持幂等和回执 | `src/ecommerce_agent/connectors/`、`tests/test_operations_modules.py` |
 | F-303 仓储管理与库存诊断 | P0 | 已完成 | F-302、schema v8 | 库存余额带租户/店铺/仓/SKU/来源/时间/版本；重复回放幂等，旧版本与同版本冲突拒绝；输出覆盖天数、缺货/滞销和补货建议，不执行采购调拨 | `src/ecommerce_agent/business/inventory.py`、`GET /v1/inventory/risks`、E-20260721-010 |

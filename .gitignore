@@ -29,3 +29,4 @@ knowledge_graph_output/wiki_pages/
 
 # 运行时评测临时目录（customer-eval-* 是客户评测现场，不入库）
 customer-eval-*/
+/.env.local

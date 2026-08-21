@@ -81,6 +81,16 @@ class VirtualStoreSimulationRequest(BaseModel):
     include_customer_service: bool = True
 
 
+class VirtualStoreLoadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fixture_id: Literal["qingchuan-home-appliance-v1"] = (
+        "qingchuan-home-appliance-v1"
+    )
+    confirm_virtual: Literal[True]
+    include_customer_service: bool = False
+
+
 class VirtualShowcaseChannelRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -157,11 +167,17 @@ class VirtualStoreSimulation:
         *,
         tenant_id: str,
         actor: str,
+        include_customer_service: bool = True,
     ) -> dict[str, Any]:
         """Load the virtual store fixture without running acceptance scenarios."""
         fixture = self._load_fixture()
         load_id = f"simulation-load-{uuid.uuid4().hex}"
-        loaded = self._load_store_data(fixture, tenant_id=tenant_id, actor=actor)
+        loaded = self._load_store_data(
+            fixture,
+            tenant_id=tenant_id,
+            actor=actor,
+            include_customer_service=include_customer_service,
+        )
         report = {
             "report_contract_version": "simulation-load-v1",
             "load_id": load_id,
@@ -430,7 +446,12 @@ class VirtualStoreSimulation:
         return fixture
 
     def _load_store_data(
-        self, fixture: dict[str, Any], *, tenant_id: str, actor: str
+        self,
+        fixture: dict[str, Any],
+        *,
+        tenant_id: str,
+        actor: str,
+        include_customer_service: bool = True,
     ) -> dict[str, Any]:
         store_id = str(fixture["store"]["store_id"])
         connector_id = str(fixture["connector_id"])
@@ -551,8 +572,15 @@ class VirtualStoreSimulation:
             fixture, tenant_id=tenant_id, actor=actor
         )
         knowledge = self._load_knowledge(fixture, tenant_id=tenant_id, actor=actor)
-        showcase = self._load_showcase(
-            fixture, tenant_id=tenant_id, actor=actor
+        showcase = (
+            self._load_showcase(fixture, tenant_id=tenant_id, actor=actor)
+            if include_customer_service
+            else {
+                "virtual": True,
+                "production_claim": False,
+                "skipped": True,
+                "reason": "include_customer_service=false",
+            }
         )
         return {
             "catalog": len(fixture["catalog"]),

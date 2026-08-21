@@ -380,6 +380,68 @@ def test_virtual_store_api_requires_explicit_virtual_confirmation(tmp_path) -> N
         assert audit.json()[0]["detail"]["passed"] is True
 
 
+def test_virtual_store_load_api_only_loads_preset_data_and_is_idempotent(
+    tmp_path,
+) -> None:
+    app = create_app(make_settings(tmp_path))
+    with TestClient(app) as client:
+        missing_confirmation = client.post(
+            "/v1/simulations/virtual-store/load",
+            headers=ADMIN_HEADERS,
+            json={"fixture_id": "qingchuan-home-appliance-v1"},
+        )
+        assert missing_confirmation.status_code == 422
+
+        first = client.post(
+            "/v1/simulations/virtual-store/load",
+            headers=ADMIN_HEADERS,
+            json={
+                "fixture_id": "qingchuan-home-appliance-v1",
+                "confirm_virtual": True,
+            },
+        )
+        assert first.status_code == 200
+        first_body = first.json()
+        assert first_body["virtual"] is True
+        assert first_body["production_claim"] is False
+        assert first_body["loaded"]["catalog"] == 6
+        assert first_body["loaded"]["inventory"] == 10
+        assert first_body["loaded"]["orders"] == 8
+        assert first_body["loaded"]["write_statuses"]["catalog_applied"] == 6
+        assert first_body["loaded"]["showcase"]["skipped"] is True
+
+        second = client.post(
+            "/v1/simulations/virtual-store/load",
+            headers=ADMIN_HEADERS,
+            json={
+                "fixture_id": "qingchuan-home-appliance-v1",
+                "confirm_virtual": True,
+            },
+        )
+        assert second.status_code == 200
+        second_body = second.json()
+        assert second_body["loaded"]["write_statuses"]["catalog_idempotent"] == 6
+        assert second_body["loaded"]["write_statuses"]["inventory_idempotent"] == 10
+        assert second_body["loaded"]["write_statuses"]["orders_idempotent"] == 8
+
+        catalog = client.get(
+            "/v1/catalog/items?store_id=qingchuan-flagship-001",
+            headers=ADMIN_HEADERS,
+        )
+        inventory = client.get(
+            "/v1/inventory/balances?store_id=qingchuan-flagship-001",
+            headers=ADMIN_HEADERS,
+        )
+        orders = client.get(
+            "/v1/orders?store_id=qingchuan-flagship-001",
+            headers=ADMIN_HEADERS,
+        )
+        assert catalog.status_code == inventory.status_code == orders.status_code == 200
+        assert len(catalog.json()) == 6
+        assert len(inventory.json()) == 10
+        assert len(orders.json()) == 8
+
+
 def test_d030_fails_when_available_module_loses_its_scenario() -> None:
     demands = VirtualStoreSimulation._load_fixture()["demands"]
     scenarios = [
