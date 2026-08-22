@@ -91,6 +91,8 @@ from .taobao import (
 )
 from .workspace_agent import WorkspaceAgent
 from .workspace_api import build_workspace_router
+from .warehouse_api import build_warehouse_router
+from .warehouse_import import WAREHOUSE_IMPORT_MAX_BYTES
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -123,7 +125,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def enforce_request_size(request: Request, call_next):
         content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > service.settings.max_request_body_bytes:
+        request_limit = service.settings.max_request_body_bytes
+        if request.url.path.startswith("/v1/warehouse/imports"):
+            request_limit = max(request_limit, WAREHOUSE_IMPORT_MAX_BYTES)
+        if content_length and int(content_length) > request_limit:
             return JSONResponse(status_code=413, content={"detail": "request body too large"})
         return await call_next(request)
 
@@ -195,6 +200,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(build_governance_router(service, require_admin))
     app.include_router(build_release_router(service, require_admin))
     app.include_router(build_readonly_data_router(service, require_admin))
+    app.include_router(build_warehouse_router(service, require_admin))
     app.include_router(build_evaluation_router(service, require_admin))
     app.include_router(build_simulation_router(service, require_admin))
     app.include_router(build_workspace_router(workspace_agent, require_admin))

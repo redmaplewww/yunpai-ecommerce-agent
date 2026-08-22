@@ -22,6 +22,8 @@ class InventoryBalanceUpsert(BaseModel):
     reserved: Decimal = Field(default=Decimal("0"), ge=0)
     inbound: Decimal = Field(default=Decimal("0"), ge=0)
     average_daily_sales: Decimal = Field(default=Decimal("0"), ge=0)
+    available_on_hand: Decimal | None = Field(default=None, ge=0)
+    outbound_available: Decimal | None = Field(default=None, ge=0)
     source_updated_at: datetime
     source_id: str | None = Field(default=None, max_length=256)
 
@@ -75,14 +77,17 @@ class InventoryService:
                 """
                 INSERT INTO inventory_balances(
                     id, tenant_id, connector_id, store_id, warehouse_id, sku_id,
-                    on_hand, reserved, inbound, average_daily_sales, source_id,
+                    on_hand, reserved, inbound, average_daily_sales,
+                    available_on_hand, outbound_available, source_id,
                     source_updated_at, payload_hash, version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tenant_id, connector_id, store_id, warehouse_id, sku_id)
                 DO UPDATE SET
                     on_hand=excluded.on_hand, reserved=excluded.reserved,
                     inbound=excluded.inbound,
                     average_daily_sales=excluded.average_daily_sales,
+                    available_on_hand=excluded.available_on_hand,
+                    outbound_available=excluded.outbound_available,
                     source_id=excluded.source_id,
                     source_updated_at=excluded.source_updated_at,
                     payload_hash=excluded.payload_hash,
@@ -100,6 +105,8 @@ class InventoryService:
                     str(value.reserved),
                     str(value.inbound),
                     str(value.average_daily_sales),
+                    None if value.available_on_hand is None else str(value.available_on_hand),
+                    None if value.outbound_available is None else str(value.outbound_available),
                     value.source_id,
                     source_time,
                     payload_hash,
@@ -130,9 +137,20 @@ class InventoryService:
         with self.db.connect() as conn:
             rows = conn.execute(
                 f"""
-                SELECT * FROM inventory_balances
-                WHERE {' AND '.join(conditions)}
-                ORDER BY store_id, warehouse_id, sku_id
+                SELECT b.*, p.product_name, p.spec_model, p.unit, p.english_name,
+                       p.shelf, p.dimensions_cm, p.carton_size,
+                       p.quantity_per_carton, p.unit_weight_kg, p.carton_weight_kg,
+                       p.packaging_requirements, p.location, p.reference_cost,
+                       w.warehouse_name, w.warehouse_category
+                FROM inventory_balances AS b
+                LEFT JOIN commerce_product_master AS p
+                  ON p.tenant_id=b.tenant_id AND p.connector_id=b.connector_id
+                 AND p.store_id=b.store_id AND p.sku_id=b.sku_id
+                LEFT JOIN commerce_warehouse_master AS w
+                  ON w.tenant_id=b.tenant_id AND w.connector_id=b.connector_id
+                 AND w.store_id=b.store_id AND w.warehouse_id=b.warehouse_id
+                WHERE {' AND '.join('b.' + condition for condition in conditions)}
+                ORDER BY b.store_id, b.warehouse_id, b.sku_id
                 """,
                 tuple(params),
             ).fetchall()
@@ -198,7 +216,22 @@ class InventoryService:
     def _row_by_id(self, balance_id: str) -> dict[str, Any]:
         with self.db.connect() as conn:
             row = conn.execute(
-                "SELECT * FROM inventory_balances WHERE id=?", (balance_id,)
+                """
+                SELECT b.*, p.product_name, p.spec_model, p.unit, p.english_name,
+                       p.shelf, p.dimensions_cm, p.carton_size,
+                       p.quantity_per_carton, p.unit_weight_kg, p.carton_weight_kg,
+                       p.packaging_requirements, p.location, p.reference_cost,
+                       w.warehouse_name, w.warehouse_category
+                FROM inventory_balances AS b
+                LEFT JOIN commerce_product_master AS p
+                  ON p.tenant_id=b.tenant_id AND p.connector_id=b.connector_id
+                 AND p.store_id=b.store_id AND p.sku_id=b.sku_id
+                LEFT JOIN commerce_warehouse_master AS w
+                  ON w.tenant_id=b.tenant_id AND w.connector_id=b.connector_id
+                 AND w.store_id=b.store_id AND w.warehouse_id=b.warehouse_id
+                WHERE b.id=?
+                """,
+                (balance_id,),
             ).fetchone()
         if row is None:
             raise ValueError("inventory balance not found")
@@ -210,7 +243,7 @@ class InventoryService:
 
     @staticmethod
     def _view(row: dict[str, Any]) -> dict[str, Any]:
-        return {
+        result = {
             key: row[key]
             for key in (
                 "id",
@@ -222,9 +255,19 @@ class InventoryService:
                 "reserved",
                 "inbound",
                 "average_daily_sales",
+                "available_on_hand",
+                "outbound_available",
                 "source_id",
                 "source_updated_at",
                 "version",
                 "updated_at",
             )
         }
+        for key in (
+            "product_name", "spec_model", "unit", "english_name", "shelf",
+            "dimensions_cm", "carton_size", "quantity_per_carton", "unit_weight_kg",
+            "carton_weight_kg", "packaging_requirements", "location", "reference_cost",
+            "warehouse_name", "warehouse_category",
+        ):
+            result[key] = row.get(key)
+        return result

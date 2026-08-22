@@ -122,6 +122,8 @@ class InventorySnapshotRow(_ReportRow):
     reserved: Decimal = Field(default=Decimal("0"), ge=0)
     inbound: Decimal = Field(default=Decimal("0"), ge=0)
     average_daily_sales: Decimal = Field(default=Decimal("0"), ge=0)
+    available_on_hand: Decimal | None = Field(default=None, ge=0)
+    outbound_available: Decimal | None = Field(default=None, ge=0)
 
 
 class OrderSnapshotRow(_ReportRow):
@@ -443,6 +445,10 @@ for _definition in (
             "占用库存": "reserved",
             "在途库存": "inbound",
             "日均销量": "average_daily_sales",
+            "可用库存": "available_on_hand",
+            "可用库存（基本）": "available_on_hand",
+            "可出库数量": "outbound_available",
+            "可出库数量（基本）": "outbound_available",
         },
     ),
     _adapter(

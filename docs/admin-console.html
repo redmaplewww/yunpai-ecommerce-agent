@@ -98,6 +98,14 @@
     .muted { color: var(--muted); }
     .mono { font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; word-break: break-word; }
     .bar-row { display: grid; grid-template-columns: 110px minmax(100px, 1fr) 42px; gap: 9px; align-items: center; font-size: 12px; }
+    .warehouse-mapping-table { max-height: min(48vh, 480px); }
+    .warehouse-mapping-table table { min-width: 900px; }
+    .warehouse-mapping-table th, .warehouse-mapping-table td { padding: 8px 10px; }
+    .warehouse-mapping-table .mapping-index { width: 44px; color: var(--muted); font-family: Consolas, monospace; }
+    .warehouse-mapping-table .mapping-header { min-width: 180px; max-width: 280px; overflow-wrap: anywhere; }
+    .warehouse-mapping-table .mapping-sample { min-width: 160px; max-width: 240px; color: var(--muted); overflow-wrap: anywhere; }
+    .warehouse-mapping-table select { width: 190px; }
+    .warehouse-import-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
     .bar-track { height: 8px; background: #edf0f2; border-radius: 2px; overflow: hidden; }
     .bar { height: 100%; background: var(--teal); }
     .conversation-layout { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); min-height: clamp(360px, 44vh, 460px); max-height: 520px; }
@@ -423,6 +431,25 @@
         <section class="view" id="view-commerce">
           <div class="section-head"><div><h2>商品与库存</h2><p>渠道商品事实、来源版本与库存风险</p></div><div class="toolbar"><button class="button" id="syncCommerce">同步虚拟数据</button><input class="input" id="commerceSku" placeholder="筛选 SKU"><button class="button primary" id="filterCommerce">查询</button></div></div>
           <div class="grid kpis" id="commerceKpis"></div>
+          <article class="panel warehouse-import-panel" style="margin-top:14px">
+            <div class="panel-head"><div><h3>仓储表字段识别</h3><span class="muted">AI 候选 + 基础别名识别 + 人工确认后入库</span></div><span class="status info" id="warehouseImportStatus">等待选择文件</span></div>
+            <div class="panel-body">
+              <div class="notice">系统会把“商品编码 / SKU / 货号”“商品名称 / 品名”“即时库存 / 库存量”等同义列归一到同一个电商字段。AI 只负责给候选，名称不确定时可直接在下表改选，或添加手动映射；没有模型时，基础别名识别仍可工作。</div>
+              <div class="form-grid" style="margin-top:12px">
+                <div class="field wide"><label for="warehouseImportFile">库存表（CSV / XLSX）</label><input class="input" id="warehouseImportFile" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
+                <div class="field"><label for="warehouseStore">店铺 / 库存账套</label><input class="input" id="warehouseStore" value="onsite-inventory-20260821" placeholder="例如 onsite-inventory-20260821"></div>
+                <div class="field"><label for="warehouseReportDate">数据日期</label><input class="input" id="warehouseReportDate" type="date"></div>
+                <div class="field"><label><input id="warehouseIncludeInventory" type="checkbox"> 同时写入库存余额</label><span class="muted">已有库存表只补商品/仓库主数据时保持关闭，避免重复事实。</span></div>
+              </div>
+              <div class="toolbar" style="margin-top:12px">
+                <button class="button primary" id="warehousePreview" type="button">AI 识别字段</button>
+                <button class="button" id="warehouseAddMapping" type="button" disabled>手动添加字段</button>
+                <button class="button" id="warehouseImport" type="button" disabled>确认导入</button>
+              </div>
+              <div class="warehouse-import-meta" id="warehouseImportMeta"><span class="muted">请选择文件后开始识别</span></div>
+              <div class="table-wrap warehouse-mapping-table"><table><thead><tr><th>#</th><th>原始列名</th><th>示例值</th><th>电商标准字段</th><th>识别方式</th><th>置信度</th><th>操作</th></tr></thead><tbody id="warehouseMappingRows"><tr><td colspan="7"><div class="empty">识别结果会显示在这里</div></td></tr></tbody></table></div>
+            </div>
+          </article>
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>商品事实</h3><span class="muted" id="catalogAsOf"></span></div><div class="table-wrap"><table><thead><tr><th>SKU</th><th>商品</th><th>店铺</th><th>售价</th><th>状态</th><th>版本</th><th>数据时间</th></tr></thead><tbody id="catalogRows"></tbody></table></div></article>
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>库存风险</h3></div><div class="table-wrap"><table><thead><tr><th>SKU</th><th>仓库</th><th>可售</th><th>覆盖天数</th><th>风险</th><th>建议补货</th><th>数据时间</th></tr></thead><tbody id="inventoryRows"></tbody></table></div></article>
         </section>
@@ -1029,6 +1056,9 @@
       opsReport: null,
       opsCopy: null,
       opsCopyRequest: null,
+      warehouseFile: null,
+      warehousePreview: null,
+      warehouseManualRows: [],
       selectedSimulationScenario: 'D01',
       customerTestSessionId: `customer-test:${crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`,
       agentWorkStartedAt: 0,
@@ -1776,6 +1806,148 @@
       $('catalogRows').innerHTML = items.length ? items.map((item) => `<tr><td class="mono"><strong>${escapeHtml(item.sku_id)}</strong><div class="muted">${escapeHtml(item.item_id)}</div></td><td>${escapeHtml(item.title)}</td><td>${escapeHtml(item.store_id)}</td><td>${escapeHtml(item.sale_price)} ${escapeHtml(item.currency)}</td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>v${item.version}</td><td>${formatTime(item.source_updated_at)}</td></tr>`).join('') : '<tr><td colspan="7"><div class="empty">暂无商品事实</div></td></tr>';
       $('inventoryRows').innerHTML = risks.length ? risks.map((item) => `<tr><td class="mono">${escapeHtml(item.sku_id)}</td><td>${escapeHtml(item.warehouse_id)}</td><td>${escapeHtml(item.available)}</td><td>${escapeHtml(item.coverage_days ?? '-')}</td><td><span class="status ${item.risk_level === 'critical' ? 'bad' : item.risk_level === 'high' ? 'warn' : item.risk_level === 'low' ? 'ok' : 'info'}">${escapeHtml(item.risk_code)}</span></td><td>${escapeHtml(item.recommended_replenishment)}</td><td>${formatTime(item.evidence.data_as_of)}</td></tr>`).join('') : '<tr><td colspan="7"><div class="empty">暂无库存事实</div></td></tr>';
       $('catalogAsOf').textContent = activeMetric.data_as_of ? `数据截至 ${formatTime(activeMetric.data_as_of)}` : '';
+    }
+
+    function warehouseFileFormat(file) {
+      return file?.name?.toLowerCase().endsWith('.csv') ? 'csv' : 'xlsx';
+    }
+
+    function warehouseTargetOptions(targetFields, selected = '') {
+      return `<option value="">不映射</option>${Object.entries(targetFields || {}).map(([key, label]) => `<option value="${escapeHtml(key)}" ${key === selected ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(key)}</option>`).join('')}`;
+    }
+
+    function warehouseMappingModeLabel(mode, manual = false) {
+      if (manual) return '人工确认';
+      return ({ ai:'AI 候选', 'ai+basic':'AI + 基础', basic:'基础别名', basic_fallback:'基础兜底' }[mode] || '未识别');
+    }
+
+    function warehouseCollectMapping() {
+      if (!state.warehousePreview) return [];
+      const columns = [];
+      document.querySelectorAll('[data-warehouse-source]').forEach((row) => {
+        const target = row.querySelector('[data-warehouse-target]')?.value || '';
+        if (!target) return;
+        columns.push({
+          source_column_index:Number(row.dataset.warehouseSource),
+          target_field:target,
+          confidence:Number(row.querySelector('[data-warehouse-confidence]')?.value || 1)
+        });
+      });
+      document.querySelectorAll('[data-warehouse-manual-row]').forEach((row) => {
+        const source = row.querySelector('[data-warehouse-manual-source]')?.value;
+        const target = row.querySelector('[data-warehouse-manual-target]')?.value || '';
+        if (!target || source === '' || source === undefined) return;
+        columns.push({ source_column_index:Number(source), target_field:target, confidence:1 });
+      });
+      return columns;
+    }
+
+    function warehouseMappingPayload() {
+      const columns = warehouseCollectMapping();
+      const sourceIndexes = new Set();
+      const targets = new Set();
+      for (const item of columns) {
+        if (sourceIndexes.has(item.source_column_index)) throw new Error(`源列 ${item.source_column_index} 被重复映射`);
+        if (targets.has(item.target_field)) throw new Error(`标准字段 ${item.target_field} 被重复映射`);
+        sourceIndexes.add(item.source_column_index);
+        targets.add(item.target_field);
+      }
+      return { header_row:state.warehousePreview.header_row, columns, notes:'管理页人工确认字段映射' };
+    }
+
+    function renderWarehouseMapping() {
+      const preview = state.warehousePreview;
+      if (!preview) return;
+      const mappingBySource = new Map((preview.mapping || []).map((item) => [Number(item.source_column_index), item]));
+      const basicBySource = new Map((preview.basic_mapping || []).map((item) => [Number(item.source_column_index), item]));
+      const sampleRows = preview.sample_rows || [];
+      $('warehouseMappingRows').innerHTML = (preview.headers || []).map((header, index) => {
+        const mapped = mappingBySource.get(index);
+        const baseline = basicBySource.get(index);
+        const sample = sampleRows.map((row) => row[index]).filter((value) => value !== undefined && value !== '').slice(0, 2).join(' / ');
+        return `<tr data-warehouse-source="${index}"><td class="mapping-index">${index}</td><td class="mapping-header"><strong>${escapeHtml(header || `第 ${index + 1} 列`)}</strong></td><td class="mapping-sample">${escapeHtml(sample || '-')}</td><td><select class="input" data-warehouse-target aria-label="${escapeHtml(header || `第 ${index + 1} 列`)}映射">${warehouseTargetOptions(preview.target_fields, mapped?.target_field || '')}</select></td><td><span class="status ${mapped ? 'info' : baseline ? 'ok' : ''}" data-warehouse-mode>${warehouseMappingModeLabel(preview.recognition_mode, false)}${baseline && !mapped ? ' · 可用建议' : ''}</span></td><td><input class="input" data-warehouse-confidence type="number" min="0" max="1" step="0.01" value="${escapeHtml(mapped?.confidence ?? baseline?.confidence ?? 0)}" aria-label="${escapeHtml(header || '字段')}置信度"></td><td>-</td></tr>`;
+      }).join('') + state.warehouseManualRows.map((_, rowIndex) => `<tr data-warehouse-manual-row="${rowIndex}"><td class="mapping-index">手动</td><td colspan="2"><select class="input" data-warehouse-manual-source aria-label="选择手动源列"><option value="">选择源列</option>${(preview.headers || []).map((header, index) => `<option value="${index}">${index} · ${escapeHtml(header || `第 ${index + 1} 列`)}</option>`).join('')}</select></td><td><select class="input" data-warehouse-manual-target aria-label="选择手动标准字段">${warehouseTargetOptions(preview.target_fields)}</select></td><td><span class="status warn">人工添加</span></td><td>1.00</td><td><button class="button small danger" type="button" data-warehouse-remove="${rowIndex}">移除</button></td></tr>`).join('');
+      document.querySelectorAll('[data-warehouse-target]').forEach((node) => node.addEventListener('change', () => {
+        const mode = node.closest('tr')?.querySelector('[data-warehouse-mode]');
+        if (mode) { mode.textContent = '人工确认'; mode.className = 'status warn'; }
+      }));
+      document.querySelectorAll('[data-warehouse-remove]').forEach((node) => node.addEventListener('click', () => {
+        state.warehouseManualRows.splice(Number(node.dataset.warehouseRemove), 1);
+        renderWarehouseMapping();
+      }));
+    }
+
+    async function previewWarehouseFile() {
+      const file = $('warehouseImportFile').files?.[0];
+      if (!file) return toast('请选择 CSV 或 XLSX 库存表');
+      const format = warehouseFileFormat(file);
+      const button = $('warehousePreview');
+      button.disabled = true;
+      $('warehouseImportStatus').textContent = '识别中';
+      $('warehouseImportStatus').className = 'status info';
+      try {
+        const query = new URLSearchParams({ filename:file.name, file_format:format });
+        const result = await api(`/v1/warehouse/imports/preview?${query.toString()}`, {
+          method:'POST',
+          headers:{'Content-Type':format === 'csv' ? 'text/csv; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},
+          body:await file.arrayBuffer()
+        });
+        state.warehouseFile = file;
+        state.warehousePreview = result;
+        state.warehouseManualRows = [];
+        renderWarehouseMapping();
+        $('warehouseImportStatus').textContent = result.recognition_mode === 'basic_fallback' ? '基础识别兜底' : '识别完成';
+        $('warehouseImportStatus').className = `status ${result.quality?.issues?.length ? 'warn' : 'ok'}`;
+        $('warehouseImportMeta').innerHTML = `<span class="status ${result.quality?.issues?.length ? 'warn' : 'ok'}">${escapeHtml(result.recognition_mode || 'ai')}</span><span class="muted">表头第 ${Number(result.header_row) + 1} 行 · 有效 ${result.quality.valid_rows} · 异常 ${result.quality.rejected_rows} · 已映射 ${result.mapped_fields.length} 个标准字段</span>`;
+        $('warehouseAddMapping').disabled = false;
+        $('warehouseImport').disabled = false;
+      } catch (error) {
+        $('warehouseImportStatus').textContent = '识别失败';
+        $('warehouseImportStatus').className = 'status bad';
+        toast(error.message);
+      } finally { button.disabled = false; }
+    }
+
+    async function importWarehouseFile() {
+      if (!state.warehousePreview || !state.warehouseFile) return toast('请先识别文件');
+      const file = state.warehouseFile;
+      const storeId = $('warehouseStore').value.trim();
+      const reportDate = $('warehouseReportDate').value;
+      if (!storeId || !reportDate) return toast('请填写库存账套和数据日期');
+      let mapping;
+      try { mapping = warehouseMappingPayload(); } catch (error) { return toast(error.message); }
+      const format = warehouseFileFormat(file);
+      const query = new URLSearchParams({
+        store_id:storeId,
+        filename:file.name,
+        file_format:format,
+        source_system:'inventory_xlsx_manual',
+        source_kind:'manual',
+        report_period:reportDate,
+        data_as_of:`${reportDate}T00:00:00+08:00`,
+        include_inventory:String($('warehouseIncludeInventory').checked),
+        mapping_json:JSON.stringify(mapping)
+      });
+      const button = $('warehouseImport');
+      button.disabled = true;
+      $('warehouseImportStatus').textContent = '导入中';
+      $('warehouseImportStatus').className = 'status info';
+      try {
+        const result = await api(`/v1/warehouse/imports?${query.toString()}`, {
+          method:'POST',
+          headers:{'Content-Type':format === 'csv' ? 'text/csv; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},
+          body:await file.arrayBuffer()
+        });
+        $('warehouseImportStatus').textContent = result.status === 'partial' ? '部分完成' : '已导入';
+        $('warehouseImportStatus').className = `status ${result.status === 'partial' ? 'warn' : 'ok'}`;
+        $('warehouseImportMeta').innerHTML = `<span class="status ${result.status === 'partial' ? 'warn' : 'ok'}">${escapeHtml(result.status)}</span><span class="muted">商品 ${result.master_writes.products.applied + result.master_writes.products.idempotent} 条 · 仓库 ${result.master_writes.warehouses.applied + result.master_writes.warehouses.idempotent} 条 · ${escapeHtml(result.inventory.reason || result.inventory.status || '库存已处理')}</span>`;
+        toast('仓储字段已确认并写入');
+        await loadCommerce();
+      } catch (error) {
+        $('warehouseImportStatus').textContent = '导入失败';
+        $('warehouseImportStatus').className = 'status bad';
+        toast(error.message);
+      } finally { button.disabled = false; }
     }
 
     async function loadOrders() {
@@ -3126,6 +3298,14 @@
       }
     });
     $('filterCommerce').addEventListener('click', () => loadCommerce().catch((error) => toast(error.message)));
+    $('warehouseReportDate').value = new Date().toISOString().slice(0, 10);
+    $('warehousePreview').addEventListener('click', () => previewWarehouseFile());
+    $('warehouseAddMapping').addEventListener('click', () => {
+      if (!state.warehousePreview) return toast('请先识别文件');
+      state.warehouseManualRows.push({});
+      renderWarehouseMapping();
+    });
+    $('warehouseImport').addEventListener('click', () => importWarehouseFile());
     $('filterOrders').addEventListener('click', () => loadOrders().catch((error) => toast(error.message)));
     $('orderServiceScope').addEventListener('change', () => loadOrders().catch((error) => toast(error.message)));
     $('analyzeSku').addEventListener('click', () => analyzeSku().catch((error) => toast(error.message)));

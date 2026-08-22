@@ -430,6 +430,8 @@ class ReadonlyReportIngestionService:
                     reserved=value.reserved,
                     inbound=value.inbound,
                     average_daily_sales=value.average_daily_sales,
+                    available_on_hand=value.available_on_hand,
+                    outbound_available=value.outbound_available,
                     source_updated_at=source_time,
                     source_id=source_id,
                 ),

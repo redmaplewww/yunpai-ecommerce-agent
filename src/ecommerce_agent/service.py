@@ -55,6 +55,7 @@ from .sops import SopService
 from .tokens import count_tokens
 from .tools import ToolRegistry
 from .traffic_lab import TrafficAnalysisModelInterpreter
+from .warehouse_import import WarehouseImportService
 
 
 logger = logging.getLogger("ecommerce_agent.service")
@@ -96,6 +97,7 @@ class AgentService:
             # 现在 kg-* 知识进入 RAG 检索，222 节点知识图谱真正服务客服。
             self.kg_import_stats = self._import_knowledge_assets()
             self.model = ModelGateway(self.settings)
+            self.warehouse_importer = WarehouseImportService(self.db, self.model)
             self.handoff_staffing = HandoffStaffingService(self.db)
             self.handoffs = HandoffService(self.db, self.handoff_staffing)
             self.handoffs.ensure_default_queues(self.settings.bootstrap_tenant_id)

@@ -45,9 +45,9 @@ class SessionScopeError(ValueError):
 class Database:
     # 占号裁定（负责人 08-13）：v31 归 PR #11、v32 归 F-322/负责人分支（均已合入
     # main）、v33 归 knowledge/retrieval、v34 归 M7-R WP1 readonly data、
-    # v35 归 M7-R WP3 product identity。
+    # v35 归 M7-R WP3 product identity；v36 已由 M9-R 预留，v37 归电商仓储主数据。
     # 防同名方法静默覆盖事故，见 CONTRIBUTING「Schema 版本号占用登记」。
-    SCHEMA_VERSION = 35
+    SCHEMA_VERSION = 37
 
     def __init__(self, path: Path):
         self.path = path
@@ -193,6 +193,9 @@ class Database:
             if 35 not in applied:
                 self._apply_v35(conn)
                 conn.execute("INSERT INTO schema_migrations VALUES (35, ?)", (utc_now(),))
+            if 37 not in applied:
+                self._apply_v37(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (37, ?)", (utc_now(),))
             conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
             self._validate_schema(conn)
 
@@ -3463,6 +3466,66 @@ class Database:
             """
         )
 
+    @classmethod
+    def _apply_v37(cls, conn: sqlite3.Connection) -> None:
+        # v36 is reserved by M9-R and intentionally has no implementation here.
+        # Existing inventory rows remain readable: the two source projection
+        # columns are nullable until a richer warehouse import supplies them.
+        cls._ensure_column(conn, "inventory_balances", "available_on_hand", "TEXT")
+        cls._ensure_column(conn, "inventory_balances", "outbound_available", "TEXT")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS commerce_warehouse_master (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                warehouse_id TEXT NOT NULL,
+                warehouse_name TEXT NOT NULL,
+                warehouse_category TEXT,
+                source_id TEXT,
+                source_updated_at TEXT NOT NULL,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                version INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, connector_id, store_id, warehouse_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_commerce_warehouse_master_scope
+                ON commerce_warehouse_master(tenant_id, store_id, warehouse_id);
+
+            CREATE TABLE IF NOT EXISTS commerce_product_master (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                spec_model TEXT,
+                unit TEXT,
+                english_name TEXT,
+                shelf TEXT,
+                dimensions_cm TEXT,
+                carton_size TEXT,
+                quantity_per_carton TEXT,
+                unit_weight_kg TEXT,
+                carton_weight_kg TEXT,
+                packaging_requirements TEXT,
+                location TEXT,
+                reference_cost TEXT,
+                source_id TEXT,
+                source_updated_at TEXT NOT NULL,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                version INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, connector_id, store_id, sku_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_commerce_product_master_scope
+                ON commerce_product_master(tenant_id, store_id, sku_id);
+            """
+        )
+
     @staticmethod
     def _ensure_column(conn: sqlite3.Connection, table: str, column: str, declaration: str) -> None:
         columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -3472,6 +3535,25 @@ class Database:
     @staticmethod
     def _validate_schema(conn: sqlite3.Connection) -> None:
         required = {
+            "inventory_balances": {
+                "tenant_id", "connector_id", "store_id", "warehouse_id", "sku_id",
+                "on_hand", "reserved", "inbound", "average_daily_sales",
+                "available_on_hand", "outbound_available", "source_id",
+                "source_updated_at", "payload_hash", "version",
+            },
+            "commerce_warehouse_master": {
+                "tenant_id", "connector_id", "store_id", "warehouse_id",
+                "warehouse_name", "warehouse_category", "source_id",
+                "source_updated_at", "payload_hash", "version",
+            },
+            "commerce_product_master": {
+                "tenant_id", "connector_id", "store_id", "sku_id", "product_name",
+                "spec_model", "unit", "english_name", "shelf", "dimensions_cm",
+                "carton_size", "quantity_per_carton", "unit_weight_kg",
+                "carton_weight_kg", "packaging_requirements", "location",
+                "reference_cost", "source_id", "source_updated_at", "payload_hash",
+                "version",
+            },
             "sessions": {"tenant_id", "source_type", "source_reference"},
             "marketing_campaign_metrics": {
                 "tenant_id", "connector_id", "store_id", "campaign_id", "metric_date",

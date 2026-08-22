@@ -18,6 +18,12 @@ from .finance import (
     SettlementStatementUpsert,
 )
 from .inventory import InventoryBalanceUpsert, InventoryService
+from .warehouse import (
+    WarehouseMasterService,
+    WarehouseMasterUpsert,
+    WarehouseProductService,
+    WarehouseProductUpsert,
+)
 from .marketing import (
     ContentDraftUpsert,
     MarketingDiagnosisQuery,
@@ -54,6 +60,10 @@ __all__ = [
     "FinanceService",
     "InventoryBalanceUpsert",
     "InventoryService",
+    "WarehouseMasterService",
+    "WarehouseMasterUpsert",
+    "WarehouseProductService",
+    "WarehouseProductUpsert",
     "MetricQuery",
     "MetricsService",
     "MarketingDiagnosisQuery",
