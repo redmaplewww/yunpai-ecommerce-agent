@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import math
+import re
 import sqlite3
 import threading
 import uuid
@@ -9,6 +12,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
+
+from .traffic_source_identity import LEGACY_UNSCOPED_CONNECTOR_ID
 
 
 SESSION_SOURCE_TYPES = {"api", "channel", "simulation", "evaluation"}
@@ -32,11 +37,17 @@ def utc_now() -> str:
 
 
 class SessionScopeError(ValueError):
-    pass
+    def __init__(self, message: str, *, code: str = "session_scope_error"):
+        super().__init__(message)
+        self.code = code
 
 
 class Database:
-    SCHEMA_VERSION = 23
+    # 占号裁定（负责人 08-13）：v31 归 PR #11、v32 归 F-322/负责人分支（均已合入
+    # main）、v33 归 knowledge/retrieval、v34 归 M7-R WP1 readonly data、
+    # v35 归 M7-R WP3 product identity；v36 已由 M9-R 预留，v37 归电商仓储主数据。
+    # 防同名方法静默覆盖事故，见 CONTRIBUTING「Schema 版本号占用登记」。
+    SCHEMA_VERSION = 37
 
     def __init__(self, path: Path):
         self.path = path
@@ -143,6 +154,48 @@ class Database:
             if 23 not in applied:
                 self._apply_v23(conn)
                 conn.execute("INSERT INTO schema_migrations VALUES (23, ?)", (utc_now(),))
+            if 24 not in applied:
+                self._apply_v24(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (24, ?)", (utc_now(),))
+            if 25 not in applied:
+                self._apply_v25(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (25, ?)", (utc_now(),))
+            if 26 not in applied:
+                self._apply_v26(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (26, ?)", (utc_now(),))
+            if 27 not in applied:
+                self._apply_v27(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (27, ?)", (utc_now(),))
+            if 28 not in applied:
+                self._apply_v28(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (28, ?)", (utc_now(),))
+            if 29 not in applied:
+                self._apply_v29(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (29, ?)", (utc_now(),))
+            if 30 not in applied:
+                self._apply_v30(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (30, ?)", (utc_now(),))
+            if 31 not in applied:
+                self._apply_v31(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (31, ?)", (utc_now(),))
+            # MERGE-GATE PR-11: 当前线有 v32+v33+v34+v35、没有 _apply_v31。
+            # 合 PR #11 时必须补上 if 31 / _apply_v31（workspace 表），
+            # 并保留下面四块；不得回退 SCHEMA_VERSION 或覆盖 v32-v35。
+            if 32 not in applied:
+                self._apply_v32(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (32, ?)", (utc_now(),))
+            if 33 not in applied:
+                self._apply_v33(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (33, ?)", (utc_now(),))
+            if 34 not in applied:
+                self._apply_v34(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (34, ?)", (utc_now(),))
+            if 35 not in applied:
+                self._apply_v35(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (35, ?)", (utc_now(),))
+            if 37 not in applied:
+                self._apply_v37(conn)
+                conn.execute("INSERT INTO schema_migrations VALUES (37, ?)", (utc_now(),))
             conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
             self._validate_schema(conn)
 
@@ -2094,6 +2147,1386 @@ class Database:
         )
 
     @staticmethod
+    def _apply_v24(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS staged_rollouts (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                subject_type TEXT NOT NULL CHECK(subject_type IN ('knowledge','sop')),
+                subject_key TEXT NOT NULL,
+                candidate_id TEXT NOT NULL,
+                baseline_id TEXT,
+                traffic_percentage INTEGER NOT NULL
+                    CHECK(traffic_percentage BETWEEN 1 AND 100),
+                rollout_salt TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('active','completed','rolled_back')),
+                note TEXT,
+                record_version INTEGER NOT NULL DEFAULT 1,
+                created_by TEXT NOT NULL,
+                completed_by TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                completed_at TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_rollouts_one_active
+                ON staged_rollouts(tenant_id, subject_type, subject_key)
+                WHERE status='active';
+            CREATE INDEX IF NOT EXISTS idx_staged_rollouts_scope
+                ON staged_rollouts(tenant_id, subject_type, status, updated_at DESC);
+            """
+        )
+
+    @classmethod
+    def _apply_v25(cls, conn: sqlite3.Connection) -> None:
+        # v25 carries two independent additive migrations that landed on separate
+        # branches: night-watch columns on release_policies and the ops assistant
+        # record table. Both must run in the same pass.
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='release_policies'"
+        ).fetchone()
+        if exists is not None:
+            # A drifted database without the table is rejected by
+            # _validate_schema right after the migration pass.
+            cls._ensure_column(conn, "release_policies", "night_window_start_utc", "TEXT")
+            cls._ensure_column(conn, "release_policies", "night_window_end_utc", "TEXT")
+            cls._ensure_column(conn, "release_policies", "night_mode", "TEXT")
+            cls._ensure_column(conn, "release_policies", "sop_allowlist_json", "TEXT")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS ops_operation_records (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                dataset_key TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                record_date TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                visitors INTEGER NOT NULL CHECK(visitors >= 0),
+                orders INTEGER NOT NULL CHECK(orders >= 0),
+                sales_amount TEXT NOT NULL,
+                ad_spend TEXT NOT NULL,
+                source_format TEXT NOT NULL CHECK(source_format IN ('csv','json','form')),
+                source_id TEXT,
+                payload_hash TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, dataset_key, record_date, channel)
+            );
+            CREATE INDEX IF NOT EXISTS idx_ops_operation_records_scope
+                ON ops_operation_records(tenant_id, store_id, record_date DESC);
+            """
+        )
+
+    @classmethod
+    def _apply_v26(cls, conn: sqlite3.Connection) -> None:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type='table' AND name='competitor_observations'"
+        ).fetchone()
+        if exists is None:
+            return
+        cls._ensure_column(conn, "competitor_observations", "rating_value", "TEXT")
+        cls._ensure_column(conn, "competitor_observations", "rating_scale", "TEXT")
+        cls._ensure_column(conn, "competitor_observations", "sales_rank", "INTEGER")
+        cls._ensure_column(conn, "competitor_observations", "rank_scope", "TEXT")
+
+    @classmethod
+    def _apply_v27(cls, conn: sqlite3.Connection) -> None:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'"
+        ).fetchone()
+        if exists is None:
+            return
+        cls._ensure_column(conn, "messages", "customer_intent", "TEXT")
+        cls._ensure_column(conn, "messages", "intent_confidence", "REAL")
+        cls._ensure_column(conn, "messages", "intent_method", "TEXT")
+
+    @staticmethod
+    def _apply_v28(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS creative_assets (
+                asset_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                width INTEGER NOT NULL CHECK(width > 0),
+                height INTEGER NOT NULL CHECK(height > 0),
+                storage_ref TEXT NOT NULL,
+                source_ref TEXT,
+                feature_schema_version TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, sha256),
+                UNIQUE(tenant_id, asset_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_creative_assets_tenant_created
+                ON creative_assets(tenant_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS listing_revisions (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                revision_no INTEGER NOT NULL CHECK(revision_no >= 1),
+                title TEXT NOT NULL,
+                main_image_asset_id TEXT NOT NULL,
+                sale_price TEXT NOT NULL,
+                attributes_json TEXT NOT NULL,
+                active_from TEXT NOT NULL,
+                active_to TEXT,
+                source_updated_at TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK(active_to IS NULL OR active_to > active_from),
+                UNIQUE(tenant_id, connector_id, store_id, item_id, sku_id, revision_no),
+                UNIQUE(tenant_id, id),
+                FOREIGN KEY(tenant_id, main_image_asset_id)
+                    REFERENCES creative_assets(tenant_id, asset_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_listing_revisions_tenant_listing_time
+                ON listing_revisions(
+                    tenant_id, connector_id, store_id, item_id, sku_id, active_from
+                );
+            CREATE TRIGGER IF NOT EXISTS trg_listing_revisions_immutable_update
+            BEFORE UPDATE ON listing_revisions
+            BEGIN
+                SELECT RAISE(ABORT, 'listing_revision_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_listing_revisions_immutable_delete
+            BEFORE DELETE ON listing_revisions
+            BEGIN
+                SELECT RAISE(ABORT, 'listing_revision_immutable');
+            END;
+
+            CREATE TABLE IF NOT EXISTS traffic_metric_buckets (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                listing_revision_id TEXT NOT NULL,
+                metric_start TEXT NOT NULL,
+                metric_end TEXT NOT NULL,
+                bucket_granularity TEXT NOT NULL
+                    CHECK(bucket_granularity IN ('hour','day')),
+                traffic_source TEXT NOT NULL,
+                impressions INTEGER NOT NULL CHECK(impressions >= 0),
+                clicks INTEGER NOT NULL CHECK(clicks >= 0 AND clicks <= impressions),
+                visitors INTEGER NOT NULL CHECK(visitors >= 0),
+                favorites INTEGER NOT NULL CHECK(favorites >= 0),
+                cart_adds INTEGER NOT NULL CHECK(cart_adds >= 0),
+                orders INTEGER NOT NULL CHECK(orders >= 0),
+                sales_amount TEXT NOT NULL,
+                ad_spend TEXT NOT NULL,
+                search_impressions INTEGER NOT NULL CHECK(search_impressions >= 0),
+                recommend_impressions INTEGER NOT NULL CHECK(recommend_impressions >= 0),
+                data_as_of TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                quality_flags_json TEXT NOT NULL DEFAULT '[]',
+                version INTEGER NOT NULL CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK(metric_end > metric_start),
+                UNIQUE(tenant_id, source_id),
+                UNIQUE(tenant_id, id),
+                FOREIGN KEY(tenant_id, listing_revision_id)
+                    REFERENCES listing_revisions(tenant_id, id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_traffic_metric_buckets_revision_time
+                ON traffic_metric_buckets(
+                    tenant_id, listing_revision_id, metric_start, traffic_source
+                );
+
+            CREATE TABLE IF NOT EXISTS traffic_metric_quarantine (
+                quarantine_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                reason_code TEXT NOT NULL CHECK(
+                    reason_code IN (
+                        'listing_revision_missing',
+                        'listing_revision_not_found',
+                        'listing_revision_ambiguous',
+                        'metric_outside_revision_window'
+                    )
+                ),
+                payload_json TEXT NOT NULL,
+                data_as_of TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, source_id),
+                UNIQUE(tenant_id, quarantine_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_traffic_metric_quarantine_tenant_time
+                ON traffic_metric_quarantine(tenant_id, data_as_of DESC, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS traffic_experiments (
+                experiment_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                experiment_type TEXT NOT NULL CHECK(
+                    experiment_type IN (
+                        'aa','platform_ab','switchback','difference_in_differences'
+                    )
+                ),
+                primary_metric TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(
+                    status IN ('draft','ready','running','completed','paused','invalid')
+                ),
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                control_revision_id TEXT NOT NULL,
+                treatment_revision_id TEXT NOT NULL,
+                minimum_exposure INTEGER NOT NULL CHECK(minimum_exposure >= 0),
+                washout_window INTEGER NOT NULL CHECK(washout_window >= 0),
+                analysis_policy_version TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                record_version INTEGER NOT NULL CHECK(record_version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK(ended_at IS NULL OR ended_at > started_at),
+                UNIQUE(tenant_id, experiment_id),
+                FOREIGN KEY(tenant_id, control_revision_id)
+                    REFERENCES listing_revisions(tenant_id, id),
+                FOREIGN KEY(tenant_id, treatment_revision_id)
+                    REFERENCES listing_revisions(tenant_id, id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_traffic_experiments_tenant_scope
+                ON traffic_experiments(tenant_id, store_id, sku_id, status, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS traffic_experiment_windows (
+                window_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                experiment_id TEXT NOT NULL,
+                listing_revision_id TEXT NOT NULL,
+                window_start TEXT NOT NULL,
+                window_end TEXT NOT NULL,
+                assignment TEXT NOT NULL CHECK(assignment IN ('control','treatment')),
+                washout INTEGER NOT NULL CHECK(washout IN (0,1)),
+                source_receipt_id TEXT,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK(window_end > window_start),
+                UNIQUE(tenant_id, window_id),
+                UNIQUE(tenant_id, experiment_id, window_start, window_end, assignment),
+                FOREIGN KEY(tenant_id, experiment_id)
+                    REFERENCES traffic_experiments(tenant_id, experiment_id),
+                FOREIGN KEY(tenant_id, listing_revision_id)
+                    REFERENCES listing_revisions(tenant_id, id)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_traffic_windows_receipt
+                ON traffic_experiment_windows(tenant_id, experiment_id, source_receipt_id)
+                WHERE source_receipt_id IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS idx_traffic_windows_experiment_time
+                ON traffic_experiment_windows(tenant_id, experiment_id, window_start);
+
+            CREATE TABLE IF NOT EXISTS traffic_analysis_runs (
+                analysis_run_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                experiment_id TEXT NOT NULL,
+                method TEXT NOT NULL,
+                data_window_json TEXT NOT NULL,
+                sample_size_json TEXT NOT NULL,
+                effect_estimate_json TEXT NOT NULL,
+                confidence_interval_json TEXT NOT NULL,
+                evidence_json TEXT NOT NULL,
+                counter_evidence_json TEXT NOT NULL,
+                hypotheses_json TEXT NOT NULL,
+                model_provider TEXT,
+                model_name TEXT,
+                prompt_version TEXT,
+                analysis_code_version TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, analysis_run_id),
+                FOREIGN KEY(tenant_id, experiment_id)
+                    REFERENCES traffic_experiments(tenant_id, experiment_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_traffic_analysis_runs_experiment
+                ON traffic_analysis_runs(tenant_id, experiment_id, created_at DESC);
+            """
+        )
+
+    @staticmethod
+    def _apply_v31(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS workspace_conversations (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                admin_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('active','archived')),
+                message_count INTEGER NOT NULL DEFAULT 0 CHECK(message_count >= 0),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_workspace_conversations_owner
+                ON workspace_conversations(tenant_id, admin_id, status, updated_at DESC);
+            CREATE TABLE IF NOT EXISTS workspace_messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                tenant_id TEXT NOT NULL,
+                admin_id TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+                content TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('completed','generating','incomplete')),
+                trace_id TEXT,
+                tool_name TEXT,
+                tool_label TEXT,
+                tool_summary TEXT,
+                requires_confirmation INTEGER NOT NULL DEFAULT 0 CHECK(requires_confirmation IN (0,1)),
+                action_summary TEXT,
+                processing_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES workspace_conversations(id) ON DELETE CASCADE,
+                UNIQUE(tenant_id, id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_workspace_messages_conversation_time
+                ON workspace_messages(tenant_id, conversation_id, created_at, id);
+            """
+        )
+
+    @staticmethod
+    def _apply_v29(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS demand_daily_facts (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                business_date TEXT NOT NULL,
+                gross_units INTEGER,
+                eligible_units INTEGER,
+                order_count INTEGER,
+                sales_amount TEXT,
+                available_stock TEXT,
+                stockout_flag TEXT NOT NULL
+                    CHECK(stockout_flag IN ('true','false','unknown')),
+                stockout_evidence_json TEXT NOT NULL,
+                price TEXT,
+                promotion_flag TEXT NOT NULL
+                    CHECK(promotion_flag IN ('true','false','unknown')),
+                source_watermark TEXT NOT NULL,
+                fact_version INTEGER NOT NULL CHECK(fact_version >= 1),
+                demand_policy_version TEXT NOT NULL,
+                quality_flags_json TEXT NOT NULL,
+                lineage_json TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                CHECK(gross_units IS NULL OR gross_units >= 0),
+                CHECK(eligible_units IS NULL OR eligible_units >= 0),
+                CHECK(order_count IS NULL OR order_count >= 0),
+                UNIQUE(
+                    tenant_id, store_id, sku_id, business_date,
+                    demand_policy_version, fact_version
+                ),
+                UNIQUE(tenant_id, id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_demand_daily_facts_latest
+                ON demand_daily_facts(
+                    tenant_id, store_id, sku_id, business_date,
+                    demand_policy_version, fact_version DESC
+                );
+            CREATE TRIGGER IF NOT EXISTS trg_demand_daily_facts_immutable_update
+            BEFORE UPDATE ON demand_daily_facts
+            BEGIN
+                SELECT RAISE(ABORT, 'demand_daily_fact_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_demand_daily_facts_immutable_delete
+            BEFORE DELETE ON demand_daily_facts
+            BEGIN
+                SELECT RAISE(ABORT, 'demand_daily_fact_immutable');
+            END;
+
+            CREATE TABLE IF NOT EXISTS forecast_policies (
+                policy_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT,
+                horizons_json TEXT NOT NULL,
+                minimum_history_days INTEGER NOT NULL CHECK(minimum_history_days >= 1),
+                candidate_models_json TEXT NOT NULL,
+                backtest_windows INTEGER NOT NULL CHECK(backtest_windows >= 1),
+                interval_levels_json TEXT NOT NULL,
+                demand_policy_version TEXT NOT NULL,
+                policy_version TEXT NOT NULL,
+                active_from TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, policy_id)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_policies_store_default
+                ON forecast_policies(tenant_id, store_id, policy_version)
+                WHERE sku_id IS NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_policies_sku_version
+                ON forecast_policies(tenant_id, store_id, sku_id, policy_version)
+                WHERE sku_id IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS forecast_runs (
+                run_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                training_start TEXT NOT NULL,
+                training_end TEXT NOT NULL,
+                data_hash TEXT NOT NULL,
+                demand_policy_version TEXT NOT NULL,
+                forecast_policy_version TEXT NOT NULL,
+                candidate_models_json TEXT NOT NULL,
+                champion_model TEXT,
+                champion_reason TEXT NOT NULL,
+                model_version TEXT NOT NULL,
+                wape REAL,
+                bias REAL,
+                smape REAL,
+                rmse REAL,
+                forecast_horizon INTEGER NOT NULL CHECK(forecast_horizon >= 1),
+                status TEXT NOT NULL
+                    CHECK(status IN ('running','completed','failed','degraded')),
+                created_at TEXT NOT NULL,
+                CHECK(training_end >= training_start),
+                UNIQUE(tenant_id, run_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_forecast_runs_scope
+                ON forecast_runs(tenant_id, store_id, sku_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS forecast_backtests (
+                backtest_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                model_name TEXT NOT NULL,
+                origin_date TEXT NOT NULL,
+                training_start TEXT NOT NULL,
+                training_end TEXT NOT NULL,
+                forecast_start TEXT NOT NULL,
+                forecast_end TEXT NOT NULL,
+                actual_json TEXT NOT NULL,
+                forecast_json TEXT NOT NULL,
+                metrics_json TEXT NOT NULL,
+                failure_reason TEXT,
+                created_at TEXT NOT NULL,
+                CHECK(training_end >= training_start),
+                CHECK(forecast_end >= forecast_start),
+                UNIQUE(
+                    tenant_id, run_id, model_name, origin_date,
+                    forecast_start, forecast_end
+                ),
+                UNIQUE(tenant_id, backtest_id),
+                FOREIGN KEY(tenant_id, run_id)
+                    REFERENCES forecast_runs(tenant_id, run_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_forecast_backtests_run
+                ON forecast_backtests(tenant_id, run_id, model_name, origin_date);
+
+            CREATE TABLE IF NOT EXISTS forecast_points (
+                point_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                forecast_date TEXT NOT NULL,
+                p50 REAL NOT NULL,
+                p80 REAL NOT NULL,
+                p95 REAL NOT NULL,
+                created_at TEXT NOT NULL,
+                CHECK(p50 <= p80 AND p80 <= p95),
+                UNIQUE(tenant_id, run_id, forecast_date),
+                UNIQUE(tenant_id, point_id),
+                FOREIGN KEY(tenant_id, run_id)
+                    REFERENCES forecast_runs(tenant_id, run_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_forecast_points_run_date
+                ON forecast_points(tenant_id, run_id, forecast_date);
+
+            CREATE TABLE IF NOT EXISTS forecast_anomalies (
+                anomaly_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT,
+                run_id TEXT,
+                anomaly_type TEXT NOT NULL,
+                severity TEXT NOT NULL CHECK(severity IN ('low','medium','high','critical')),
+                evidence_json TEXT NOT NULL,
+                resolution_status TEXT NOT NULL
+                    CHECK(resolution_status IN ('open','acknowledged','resolved')),
+                created_at TEXT NOT NULL,
+                resolved_at TEXT,
+                UNIQUE(tenant_id, anomaly_id),
+                FOREIGN KEY(tenant_id, run_id)
+                    REFERENCES forecast_runs(tenant_id, run_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_forecast_anomalies_scope
+                ON forecast_anomalies(
+                    tenant_id, store_id, sku_id, resolution_status, created_at DESC
+                );
+            """
+        )
+
+    @staticmethod
+    def _apply_v30(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS inventory_planning_policies (
+                policy_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                warehouse_id TEXT,
+                supplier_lead_days INTEGER NOT NULL CHECK(supplier_lead_days >= 0),
+                review_period_days INTEGER NOT NULL CHECK(review_period_days >= 1),
+                service_level TEXT NOT NULL,
+                minimum_order_qty TEXT NOT NULL,
+                order_multiple TEXT NOT NULL,
+                minimum_safety_stock TEXT NOT NULL,
+                maximum_stock_days INTEGER NOT NULL CHECK(maximum_stock_days >= 1),
+                policy_version TEXT NOT NULL,
+                active_from TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, policy_id),
+                UNIQUE(tenant_id, policy_id, policy_version)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_planning_policy_default
+                ON inventory_planning_policies(
+                    tenant_id, store_id, sku_id, policy_version
+                ) WHERE warehouse_id IS NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_planning_policy_warehouse
+                ON inventory_planning_policies(
+                    tenant_id, store_id, sku_id, warehouse_id, policy_version
+                ) WHERE warehouse_id IS NOT NULL;
+            CREATE TRIGGER IF NOT EXISTS trg_inventory_planning_policies_immutable_update
+            BEFORE UPDATE ON inventory_planning_policies
+            BEGIN
+                SELECT RAISE(ABORT, 'inventory_planning_policy_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_inventory_planning_policies_immutable_delete
+            BEFORE DELETE ON inventory_planning_policies
+            BEGIN
+                SELECT RAISE(ABORT, 'inventory_planning_policy_immutable');
+            END;
+
+            CREATE TABLE IF NOT EXISTS inventory_plans (
+                plan_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                warehouse_id TEXT,
+                forecast_run_id TEXT NOT NULL,
+                planning_policy_id TEXT NOT NULL,
+                planning_policy_version TEXT NOT NULL,
+                inventory_snapshot_json TEXT NOT NULL,
+                inventory_snapshot_hash TEXT NOT NULL,
+                inventory_as_of TEXT NOT NULL,
+                forecast_evidence_json TEXT NOT NULL,
+                selected_quantile TEXT NOT NULL
+                    CHECK(selected_quantile IN ('p50','p80','p95')),
+                on_hand TEXT NOT NULL,
+                reserved TEXT NOT NULL,
+                inbound TEXT NOT NULL,
+                available TEXT NOT NULL,
+                reservation_shortfall TEXT NOT NULL,
+                future_supply TEXT NOT NULL,
+                lead_time_demand TEXT NOT NULL,
+                lead_review_demand TEXT NOT NULL,
+                reorder_point TEXT NOT NULL,
+                target_stock TEXT NOT NULL,
+                maximum_stock TEXT NOT NULL,
+                recommended_order_qty TEXT,
+                quantity_status TEXT NOT NULL
+                    CHECK(quantity_status IN ('advisory','withheld')),
+                quantity_reason TEXT,
+                stockout_dates_json TEXT NOT NULL,
+                risk_level TEXT NOT NULL
+                    CHECK(risk_level IN ('low','medium','high','critical')),
+                risk_evidence_json TEXT NOT NULL,
+                overstock_risk INTEGER NOT NULL CHECK(overstock_risk IN (0, 1)),
+                plan_quality TEXT NOT NULL
+                    CHECK(plan_quality IN ('standard','degraded')),
+                quality_issues_json TEXT NOT NULL,
+                assumptions_json TEXT NOT NULL,
+                allocation_boundary_json TEXT NOT NULL,
+                calculation_steps_json TEXT NOT NULL,
+                action_mode TEXT NOT NULL CHECK(action_mode = 'advisory_only'),
+                input_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, plan_id),
+                UNIQUE(tenant_id, input_hash),
+                FOREIGN KEY(tenant_id, forecast_run_id)
+                    REFERENCES forecast_runs(tenant_id, run_id),
+                FOREIGN KEY(
+                    tenant_id, planning_policy_id, planning_policy_version
+                ) REFERENCES inventory_planning_policies(
+                    tenant_id, policy_id, policy_version
+                ),
+                CHECK(
+                    (quantity_status='advisory'
+                        AND recommended_order_qty IS NOT NULL
+                        AND quantity_reason IS NULL)
+                    OR
+                    (quantity_status='withheld'
+                        AND recommended_order_qty IS NULL
+                        AND quantity_reason IS NOT NULL)
+                )
+            );
+            CREATE INDEX IF NOT EXISTS idx_inventory_plans_scope
+                ON inventory_plans(tenant_id, store_id, sku_id, created_at DESC);
+            CREATE TRIGGER IF NOT EXISTS trg_inventory_plans_immutable_update
+            BEFORE UPDATE ON inventory_plans
+            BEGIN
+                SELECT RAISE(ABORT, 'inventory_plan_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_inventory_plans_immutable_delete
+            BEFORE DELETE ON inventory_plans
+            BEGIN
+                SELECT RAISE(ABORT, 'inventory_plan_immutable');
+            END;
+            """
+        )
+
+    @classmethod
+    def _apply_v32(cls, conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS store_business_calendars (
+                calendar_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                timezone TEXT NOT NULL,
+                record_version INTEGER NOT NULL CHECK(record_version >= 1),
+                effective_from TEXT NOT NULL,
+                changed_by TEXT NOT NULL,
+                policy_version TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, calendar_id),
+                UNIQUE(tenant_id, store_id, record_version),
+                UNIQUE(tenant_id, store_id, effective_from)
+            );
+            CREATE INDEX IF NOT EXISTS idx_store_business_calendars_effective
+                ON store_business_calendars(
+                    tenant_id, store_id, effective_from DESC, record_version DESC
+                );
+            CREATE TRIGGER IF NOT EXISTS trg_store_business_calendars_immutable_update
+            BEFORE UPDATE ON store_business_calendars
+            BEGIN
+                SELECT RAISE(ABORT, 'store_business_calendar_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_store_business_calendars_immutable_delete
+            BEFORE DELETE ON store_business_calendars
+            BEGIN
+                SELECT RAISE(ABORT, 'store_business_calendar_immutable');
+            END;
+            """
+        )
+        cls._ensure_column(
+            conn, "traffic_experiments", "business_calendar_id", "TEXT"
+        )
+        cls._ensure_column(
+            conn, "traffic_experiments", "business_calendar_version", "INTEGER"
+        )
+        cls._ensure_column(
+            conn, "traffic_experiments", "business_timezone", "TEXT"
+        )
+        cls._ensure_column(
+            conn,
+            "traffic_experiments",
+            "business_calendar_policy_version",
+            "TEXT",
+        )
+        cls._migrate_v32_traffic_metric_identity(conn)
+
+    @staticmethod
+    def _migrate_v32_traffic_metric_identity(conn: sqlite3.Connection) -> None:
+        conn.execute("DROP TABLE IF EXISTS traffic_metric_buckets_v32")
+        conn.execute("DROP TABLE IF EXISTS traffic_metric_quarantine_v32")
+        conn.execute(
+            f"""
+            CREATE TABLE traffic_metric_buckets_v32 (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL
+                    CHECK(connector_id <> '{LEGACY_UNSCOPED_CONNECTOR_ID}'),
+                listing_revision_id TEXT NOT NULL,
+                metric_start TEXT NOT NULL,
+                metric_end TEXT NOT NULL,
+                bucket_granularity TEXT NOT NULL
+                    CHECK(bucket_granularity IN ('hour','day')),
+                traffic_source TEXT NOT NULL,
+                impressions INTEGER NOT NULL CHECK(impressions >= 0),
+                clicks INTEGER NOT NULL CHECK(clicks >= 0 AND clicks <= impressions),
+                visitors INTEGER NOT NULL CHECK(visitors >= 0),
+                favorites INTEGER NOT NULL CHECK(favorites >= 0),
+                cart_adds INTEGER NOT NULL CHECK(cart_adds >= 0),
+                orders INTEGER NOT NULL CHECK(orders >= 0),
+                sales_amount TEXT NOT NULL,
+                ad_spend TEXT NOT NULL,
+                search_impressions INTEGER NOT NULL CHECK(search_impressions >= 0),
+                recommend_impressions INTEGER NOT NULL CHECK(recommend_impressions >= 0),
+                data_as_of TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                quality_flags_json TEXT NOT NULL DEFAULT '[]',
+                version INTEGER NOT NULL CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK(metric_end > metric_start),
+                UNIQUE(tenant_id, connector_id, source_id),
+                UNIQUE(tenant_id, id),
+                FOREIGN KEY(tenant_id, listing_revision_id)
+                    REFERENCES listing_revisions(tenant_id, id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE traffic_metric_quarantine_v32 (
+                quarantine_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                reason_code TEXT NOT NULL CHECK(
+                    reason_code IN (
+                        'listing_revision_missing',
+                        'listing_revision_not_found',
+                        'listing_revision_ambiguous',
+                        'metric_outside_revision_window'
+                    )
+                ),
+                payload_json TEXT NOT NULL,
+                data_as_of TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, connector_id, source_id),
+                UNIQUE(tenant_id, quarantine_id)
+            )
+            """
+        )
+
+        missing_revision = conn.execute(
+            """
+            SELECT b.id
+            FROM traffic_metric_buckets AS b
+            LEFT JOIN listing_revisions AS r
+              ON r.tenant_id=b.tenant_id AND r.id=b.listing_revision_id
+            WHERE r.id IS NULL OR r.connector_id IS NULL OR r.connector_id=''
+            LIMIT 1
+            """
+        ).fetchone()
+        if missing_revision is not None:
+            raise ValueError("metric_revision_identity_missing")
+        conn.execute(
+            """
+            INSERT INTO traffic_metric_buckets_v32(
+                id, tenant_id, connector_id, listing_revision_id,
+                metric_start, metric_end, bucket_granularity, traffic_source,
+                impressions, clicks, visitors, favorites, cart_adds, orders,
+                sales_amount, ad_spend, search_impressions, recommend_impressions,
+                data_as_of, source_id, payload_hash, quality_flags_json, version,
+                created_at, updated_at
+            )
+            SELECT
+                b.id, b.tenant_id, r.connector_id, b.listing_revision_id,
+                b.metric_start, b.metric_end, b.bucket_granularity, b.traffic_source,
+                b.impressions, b.clicks, b.visitors, b.favorites, b.cart_adds, b.orders,
+                b.sales_amount, b.ad_spend, b.search_impressions,
+                b.recommend_impressions, b.data_as_of, b.source_id, b.payload_hash,
+                b.quality_flags_json, b.version, b.created_at, b.updated_at
+            FROM traffic_metric_buckets AS b
+            JOIN listing_revisions AS r
+              ON r.tenant_id=b.tenant_id AND r.id=b.listing_revision_id
+            """
+        )
+
+        quarantine_rows = conn.execute(
+            "SELECT * FROM traffic_metric_quarantine ORDER BY quarantine_id"
+        ).fetchall()
+        for sqlite_row in quarantine_rows:
+            row = dict(sqlite_row)
+            try:
+                payload = json.loads(str(row["payload_json"]))
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise ValueError("metric_quarantine_payload_invalid") from exc
+            if not isinstance(payload, dict):
+                raise ValueError("metric_quarantine_payload_invalid")
+            frozen_connector = payload.get("connector_id")
+            if frozen_connector in (None, ""):
+                connector_id = LEGACY_UNSCOPED_CONNECTOR_ID
+            elif isinstance(frozen_connector, str):
+                connector_id = frozen_connector
+            else:
+                raise ValueError("metric_quarantine_connector_invalid")
+            conn.execute(
+                """
+                INSERT INTO traffic_metric_quarantine_v32(
+                    quarantine_id, tenant_id, connector_id, source_id,
+                    reason_code, payload_json, data_as_of, payload_hash,
+                    version, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    row["quarantine_id"],
+                    row["tenant_id"],
+                    connector_id,
+                    row["source_id"],
+                    row["reason_code"],
+                    row["payload_json"],
+                    row["data_as_of"],
+                    row["payload_hash"],
+                    row["version"],
+                    row["created_at"],
+                    row["updated_at"],
+                ),
+            )
+
+        for old_table, new_table in (
+            ("traffic_metric_buckets", "traffic_metric_buckets_v32"),
+            ("traffic_metric_quarantine", "traffic_metric_quarantine_v32"),
+        ):
+            old_count = conn.execute(
+                f"SELECT COUNT(*) FROM {old_table}"
+            ).fetchone()[0]
+            new_count = conn.execute(
+                f"SELECT COUNT(*) FROM {new_table}"
+            ).fetchone()[0]
+            if old_count != new_count:
+                raise ValueError("metric_identity_migration_count_mismatch")
+            evidence_mismatch = conn.execute(
+                f"""
+                SELECT 1
+                FROM {old_table} AS old
+                LEFT JOIN {new_table} AS new
+                  ON new.tenant_id=old.tenant_id
+                 AND new.{('id' if old_table == 'traffic_metric_buckets' else 'quarantine_id')}=
+                     old.{('id' if old_table == 'traffic_metric_buckets' else 'quarantine_id')}
+                WHERE new.payload_hash IS NULL
+                   OR new.payload_hash<>old.payload_hash
+                   OR new.version<>old.version
+                LIMIT 1
+                """
+            ).fetchone()
+            if evidence_mismatch is not None:
+                raise ValueError("metric_identity_migration_evidence_mismatch")
+
+        if conn.execute(
+            "PRAGMA foreign_key_check(traffic_metric_buckets_v32)"
+        ).fetchone() is not None:
+            raise ValueError("metric_identity_migration_foreign_key_mismatch")
+        state_conflict = conn.execute(
+            """
+            SELECT 1
+            FROM traffic_metric_buckets_v32 AS accepted
+            JOIN traffic_metric_quarantine_v32 AS quarantined
+              ON quarantined.tenant_id=accepted.tenant_id
+             AND quarantined.connector_id=accepted.connector_id
+             AND quarantined.source_id=accepted.source_id
+            LIMIT 1
+            """
+        ).fetchone()
+        if state_conflict is not None:
+            raise ValueError("metric_identity_state_conflict")
+
+        try:
+            conn.execute("DROP TABLE traffic_metric_buckets")
+            conn.execute(
+                "ALTER TABLE traffic_metric_buckets_v32 RENAME TO traffic_metric_buckets"
+            )
+            conn.execute("DROP TABLE traffic_metric_quarantine")
+            conn.execute(
+                """
+                ALTER TABLE traffic_metric_quarantine_v32
+                RENAME TO traffic_metric_quarantine
+                """
+            )
+        except sqlite3.OperationalError as exc:
+            raise RuntimeError("database schema validation failed") from exc
+        conn.execute(
+            """
+            CREATE INDEX idx_traffic_metric_buckets_revision_time
+            ON traffic_metric_buckets(
+                tenant_id, listing_revision_id, metric_start, traffic_source
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX idx_traffic_metric_quarantine_tenant_time
+            ON traffic_metric_quarantine(
+                tenant_id, data_as_of DESC, created_at DESC
+            )
+            """
+        )
+
+    @staticmethod
+    def _apply_v33(conn: sqlite3.Connection) -> None:
+        # 占号裁定：本 PR 迁移从 v31 改 v33（v31 归 PR #11，v32 归 F-322）。
+        # 语义：本 PR 的两块迁移合入 v33——P0-2 检索日志落 SQLite（原 v30 被
+        # main 的 inventory_planning 占用后并入本号）+ knowledge_key active
+        # 唯一索引（防 Wiki 编辑与资产重导产生双份 active）。
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS retrieval_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                tenant_id TEXT NOT NULL DEFAULT '',
+                store_id TEXT NOT NULL DEFAULT '',
+                query TEXT NOT NULL DEFAULT '',
+                hits INTEGER NOT NULL DEFAULT 0,
+                guard_blocks INTEGER NOT NULL DEFAULT 0,
+                guard_scope_block INTEGER NOT NULL DEFAULT 0,
+                memory_recalled INTEGER NOT NULL DEFAULT 0,
+                latency_ms REAL NOT NULL DEFAULT 0.0,
+                failed INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'graph',
+                event_type TEXT NOT NULL DEFAULT 'normal'
+            );
+            CREATE INDEX IF NOT EXISTS idx_retrieval_logs_ts
+                ON retrieval_logs(ts DESC);
+            CREATE INDEX IF NOT EXISTS idx_retrieval_logs_event
+                ON retrieval_logs(event_type, ts DESC);
+            """
+        )
+        # P1-1 知识键唯一性：同一 (tenant_id, knowledge_key) 只允许**一行 active**。
+        # 防止 Wiki 编辑（kg- 键空间）与资产导入重导产生双份 active 知识；
+        # 保留多版本语义（candidate/retired 可并存，revise 新版本 + 旧 active 共存）。
+        # 防御：knowledge 表缺失（schema_migrations 撒谎场景）时跳过，
+        # 由 _validate_schema 统一兜底报"schema validation failed"。
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge'"
+        ).fetchone()
+        if exists is None:
+            return
+        # 建索引前先清理历史重复 active（若有）：同一 (tenant_id, knowledge_key)
+        # 保留最新一行 active，其余置 retired——否则唯一索引抛 IntegrityError，
+        # 生产库迁移直接崩溃。COALESCE 使 NULL 租户（全局行）也参与去重。
+        conn.execute(
+            """
+            UPDATE knowledge SET status='retired', effective_to=COALESCE(effective_to, created_at)
+            WHERE status='active' AND id NOT IN (
+                SELECT id FROM (
+                    SELECT id, ROW_NUMBER() OVER (
+                        PARTITION BY COALESCE(tenant_id, ''), knowledge_key
+                        ORDER BY version DESC, updated_at DESC, rowid DESC
+                    ) AS rn
+                    FROM knowledge
+                    WHERE status='active' AND knowledge_key IS NOT NULL
+                ) WHERE rn = 1
+            )
+            """
+        )
+        conn.executescript(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_key_unique
+                ON knowledge(COALESCE(tenant_id, ''), knowledge_key)
+                WHERE knowledge_key IS NOT NULL AND status='active';
+            """
+        )
+
+    @staticmethod
+    def _apply_v34(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS readonly_import_manifests (
+                import_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                source_kind TEXT NOT NULL
+                    CHECK(source_kind IN ('actual','manual','demo')),
+                source_system TEXT NOT NULL,
+                report_type TEXT NOT NULL,
+                report_period TEXT NOT NULL,
+                exported_at TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                schema_fingerprint TEXT NOT NULL
+                    CHECK(length(schema_fingerprint) = 64),
+                content_digest TEXT NOT NULL
+                    CHECK(length(content_digest) = 64),
+                mapping_version TEXT NOT NULL,
+                accepted_rows INTEGER NOT NULL CHECK(accepted_rows >= 0),
+                quarantined_rows INTEGER NOT NULL CHECK(quarantined_rows >= 0),
+                rejected_rows INTEGER NOT NULL CHECK(rejected_rows >= 0),
+                data_as_of TEXT,
+                references_json TEXT NOT NULL,
+                quality_json TEXT NOT NULL,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                UNIQUE(tenant_id, import_id),
+                UNIQUE(tenant_id, store_id, import_id),
+                UNIQUE(tenant_id, store_id, import_id, source_kind),
+                UNIQUE(
+                    tenant_id, store_id, source_kind, source_system, report_type,
+                    report_period, mapping_version, exported_at
+                ),
+                CHECK(accepted_rows + quarantined_rows + rejected_rows > 0)
+            );
+            CREATE INDEX IF NOT EXISTS idx_readonly_import_manifests_scope
+                ON readonly_import_manifests(
+                    tenant_id, store_id, source_kind, exported_at DESC
+                );
+
+            CREATE TABLE IF NOT EXISTS readonly_field_evidence (
+                evidence_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                field_key TEXT NOT NULL,
+                scope TEXT NOT NULL,
+                evidence_state TEXT NOT NULL
+                    CHECK(evidence_state IN ('actual','manual','demo','missing')),
+                reason TEXT NOT NULL,
+                data_as_of TEXT,
+                source_reference TEXT,
+                import_id TEXT,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, evidence_id),
+                FOREIGN KEY(tenant_id, store_id, import_id, evidence_state)
+                    REFERENCES readonly_import_manifests(
+                        tenant_id, store_id, import_id, source_kind
+                    ),
+                CHECK(
+                    (evidence_state = 'missing'
+                        AND import_id IS NULL
+                        AND data_as_of IS NULL
+                        AND source_reference IS NULL)
+                    OR
+                    (evidence_state IN ('actual','manual','demo')
+                        AND import_id IS NOT NULL)
+                )
+            );
+            CREATE INDEX IF NOT EXISTS idx_readonly_field_evidence_scope
+                ON readonly_field_evidence(
+                    tenant_id, store_id, evidence_state, field_key, scope,
+                    created_at DESC
+                );
+
+            CREATE TABLE IF NOT EXISTS readonly_import_row_issues (
+                issue_id TEXT PRIMARY KEY,
+                import_id TEXT NOT NULL,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                row_number INTEGER NOT NULL CHECK(row_number >= 1),
+                disposition TEXT NOT NULL
+                    CHECK(disposition IN ('quarantined','rejected')),
+                reason TEXT NOT NULL,
+                field_keys_json TEXT NOT NULL,
+                raw_row_digest TEXT NOT NULL CHECK(length(raw_row_digest) = 64),
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, issue_id),
+                UNIQUE(import_id, row_number),
+                FOREIGN KEY(tenant_id, store_id, import_id)
+                    REFERENCES readonly_import_manifests(
+                        tenant_id, store_id, import_id
+                    )
+            );
+            CREATE INDEX IF NOT EXISTS idx_readonly_import_row_issues_scope
+                ON readonly_import_row_issues(
+                    tenant_id, store_id, import_id, row_number
+                );
+
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_import_manifests_immutable_update
+            BEFORE UPDATE ON readonly_import_manifests
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_import_manifest_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_import_manifests_immutable_delete
+            BEFORE DELETE ON readonly_import_manifests
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_import_manifest_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_field_evidence_immutable_update
+            BEFORE UPDATE ON readonly_field_evidence
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_field_evidence_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_field_evidence_immutable_delete
+            BEFORE DELETE ON readonly_field_evidence
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_field_evidence_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_import_row_issues_immutable_update
+            BEFORE UPDATE ON readonly_import_row_issues
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_import_row_issue_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_import_row_issues_immutable_delete
+            BEFORE DELETE ON readonly_import_row_issues
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_import_row_issue_immutable');
+            END;
+            """
+        )
+
+    @staticmethod
+    def _apply_v35(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS readonly_canonical_products (
+                canonical_product_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                internal_part_number TEXT NOT NULL,
+                merchant_code TEXT,
+                title TEXT NOT NULL,
+                normalized_title TEXT NOT NULL,
+                source_kind TEXT NOT NULL
+                    CHECK(source_kind IN ('actual','manual','demo')),
+                source_reference TEXT,
+                policy_version TEXT NOT NULL,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, canonical_product_id),
+                UNIQUE(tenant_id, store_id, canonical_product_id),
+                UNIQUE(tenant_id, store_id, internal_part_number)
+            );
+            CREATE INDEX IF NOT EXISTS idx_readonly_canonical_products_scope
+                ON readonly_canonical_products(
+                    tenant_id, store_id, merchant_code, normalized_title
+                );
+
+            CREATE TABLE IF NOT EXISTS readonly_product_mapping_events (
+                event_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                mapping_version INTEGER NOT NULL CHECK(mapping_version >= 1),
+                expected_version INTEGER NOT NULL CHECK(expected_version >= 0),
+                event_type TEXT NOT NULL
+                    CHECK(event_type IN ('confirmed','revoked')),
+                canonical_product_id TEXT NOT NULL,
+                item_id TEXT,
+                merchant_code TEXT,
+                decision_key TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                actor_ref TEXT NOT NULL,
+                source_import_id TEXT,
+                supersedes_event_id TEXT,
+                policy_version TEXT NOT NULL,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, event_id),
+                UNIQUE(tenant_id, store_id, event_id),
+                UNIQUE(
+                    tenant_id, store_id, connector_id, sku_id, mapping_version
+                ),
+                UNIQUE(tenant_id, store_id, decision_key),
+                FOREIGN KEY(tenant_id, store_id, canonical_product_id)
+                    REFERENCES readonly_canonical_products(
+                        tenant_id, store_id, canonical_product_id
+                    ),
+                FOREIGN KEY(tenant_id, store_id, source_import_id)
+                    REFERENCES readonly_import_manifests(
+                        tenant_id, store_id, import_id
+                    ),
+                FOREIGN KEY(tenant_id, store_id, supersedes_event_id)
+                    REFERENCES readonly_product_mapping_events(
+                        tenant_id, store_id, event_id
+                    ),
+                CHECK(
+                    (mapping_version = 1 AND supersedes_event_id IS NULL)
+                    OR
+                    (mapping_version > 1 AND supersedes_event_id IS NOT NULL)
+                )
+            );
+            CREATE INDEX IF NOT EXISTS idx_readonly_product_mapping_events_scope
+                ON readonly_product_mapping_events(
+                    tenant_id, store_id, connector_id, sku_id,
+                    mapping_version DESC
+                );
+
+            CREATE TABLE IF NOT EXISTS readonly_product_reconciliation_runs (
+                run_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                data_scope TEXT NOT NULL
+                    CHECK(data_scope IN ('operational','demo','all')),
+                policy_version TEXT NOT NULL,
+                input_digest TEXT NOT NULL CHECK(length(input_digest) = 64),
+                mapping_snapshot_digest TEXT NOT NULL
+                    CHECK(length(mapping_snapshot_digest) = 64),
+                total_rows INTEGER NOT NULL CHECK(total_rows >= 1),
+                matched_rows INTEGER NOT NULL CHECK(matched_rows >= 0),
+                ambiguous_rows INTEGER NOT NULL CHECK(ambiguous_rows >= 0),
+                unmapped_rows INTEGER NOT NULL CHECK(unmapped_rows >= 0),
+                rejected_rows INTEGER NOT NULL CHECK(rejected_rows >= 0),
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant_id, run_id),
+                UNIQUE(tenant_id, store_id, run_id),
+                UNIQUE(
+                    tenant_id, store_id, policy_version, input_digest,
+                    mapping_snapshot_digest
+                ),
+                CHECK(
+                    total_rows = matched_rows + ambiguous_rows
+                        + unmapped_rows + rejected_rows
+                )
+            );
+            CREATE INDEX IF NOT EXISTS idx_readonly_product_reconciliation_runs_scope
+                ON readonly_product_reconciliation_runs(
+                    tenant_id, store_id, created_at DESC, run_id DESC
+                );
+
+            CREATE TABLE IF NOT EXISTS readonly_product_reconciliation_rows (
+                row_id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                tenant_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                row_number INTEGER NOT NULL CHECK(row_number >= 1),
+                source_domain TEXT NOT NULL
+                    CHECK(source_domain IN ('catalog','inventory','order','unknown')),
+                source_reference TEXT,
+                connector_id TEXT,
+                sku_id TEXT,
+                item_id TEXT,
+                merchant_code TEXT,
+                terminal_status TEXT NOT NULL
+                    CHECK(terminal_status IN (
+                        'matched','ambiguous','unmapped','rejected'
+                    )),
+                canonical_product_id TEXT,
+                internal_part_number TEXT,
+                reason TEXT NOT NULL,
+                candidate_product_ids_json TEXT NOT NULL,
+                evidence_keys_json TEXT NOT NULL,
+                input_digest TEXT NOT NULL CHECK(length(input_digest) = 64),
+                created_at TEXT NOT NULL,
+                UNIQUE(run_id, row_number),
+                FOREIGN KEY(tenant_id, store_id, run_id)
+                    REFERENCES readonly_product_reconciliation_runs(
+                        tenant_id, store_id, run_id
+                    ),
+                FOREIGN KEY(tenant_id, store_id, canonical_product_id)
+                    REFERENCES readonly_canonical_products(
+                        tenant_id, store_id, canonical_product_id
+                    ),
+                CHECK(
+                    (terminal_status = 'matched'
+                        AND canonical_product_id IS NOT NULL
+                        AND internal_part_number IS NOT NULL)
+                    OR
+                    (terminal_status <> 'matched'
+                        AND canonical_product_id IS NULL
+                        AND internal_part_number IS NULL)
+                )
+            );
+            CREATE INDEX IF NOT EXISTS idx_readonly_product_reconciliation_rows_scope
+                ON readonly_product_reconciliation_rows(
+                    tenant_id, store_id, run_id, row_number
+                );
+
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_canonical_products_immutable_update
+            BEFORE UPDATE ON readonly_canonical_products
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_canonical_product_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_canonical_products_immutable_delete
+            BEFORE DELETE ON readonly_canonical_products
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_canonical_product_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_product_mapping_events_immutable_update
+            BEFORE UPDATE ON readonly_product_mapping_events
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_product_mapping_event_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_product_mapping_events_immutable_delete
+            BEFORE DELETE ON readonly_product_mapping_events
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_product_mapping_event_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_product_reconciliation_runs_immutable_update
+            BEFORE UPDATE ON readonly_product_reconciliation_runs
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_product_reconciliation_run_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_product_reconciliation_runs_immutable_delete
+            BEFORE DELETE ON readonly_product_reconciliation_runs
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_product_reconciliation_run_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_product_reconciliation_rows_immutable_update
+            BEFORE UPDATE ON readonly_product_reconciliation_rows
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_product_reconciliation_row_immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_readonly_product_reconciliation_rows_immutable_delete
+            BEFORE DELETE ON readonly_product_reconciliation_rows
+            BEGIN
+                SELECT RAISE(ABORT, 'readonly_product_reconciliation_row_immutable');
+            END;
+            """
+        )
+
+    @classmethod
+    def _apply_v37(cls, conn: sqlite3.Connection) -> None:
+        # v36 is reserved by M9-R and intentionally has no implementation here.
+        # Existing inventory rows remain readable: the two source projection
+        # columns are nullable until a richer warehouse import supplies them.
+        cls._ensure_column(conn, "inventory_balances", "available_on_hand", "TEXT")
+        cls._ensure_column(conn, "inventory_balances", "outbound_available", "TEXT")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS commerce_warehouse_master (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                warehouse_id TEXT NOT NULL,
+                warehouse_name TEXT NOT NULL,
+                warehouse_category TEXT,
+                source_id TEXT,
+                source_updated_at TEXT NOT NULL,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                version INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, connector_id, store_id, warehouse_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_commerce_warehouse_master_scope
+                ON commerce_warehouse_master(tenant_id, store_id, warehouse_id);
+
+            CREATE TABLE IF NOT EXISTS commerce_product_master (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                store_id TEXT NOT NULL,
+                sku_id TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                spec_model TEXT,
+                unit TEXT,
+                english_name TEXT,
+                shelf TEXT,
+                dimensions_cm TEXT,
+                carton_size TEXT,
+                quantity_per_carton TEXT,
+                unit_weight_kg TEXT,
+                carton_weight_kg TEXT,
+                packaging_requirements TEXT,
+                location TEXT,
+                reference_cost TEXT,
+                source_id TEXT,
+                source_updated_at TEXT NOT NULL,
+                payload_hash TEXT NOT NULL CHECK(length(payload_hash) = 64),
+                version INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, connector_id, store_id, sku_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_commerce_product_master_scope
+                ON commerce_product_master(tenant_id, store_id, sku_id);
+            """
+        )
+
+    @staticmethod
     def _ensure_column(conn: sqlite3.Connection, table: str, column: str, declaration: str) -> None:
         columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in columns:
@@ -2102,6 +3535,25 @@ class Database:
     @staticmethod
     def _validate_schema(conn: sqlite3.Connection) -> None:
         required = {
+            "inventory_balances": {
+                "tenant_id", "connector_id", "store_id", "warehouse_id", "sku_id",
+                "on_hand", "reserved", "inbound", "average_daily_sales",
+                "available_on_hand", "outbound_available", "source_id",
+                "source_updated_at", "payload_hash", "version",
+            },
+            "commerce_warehouse_master": {
+                "tenant_id", "connector_id", "store_id", "warehouse_id",
+                "warehouse_name", "warehouse_category", "source_id",
+                "source_updated_at", "payload_hash", "version",
+            },
+            "commerce_product_master": {
+                "tenant_id", "connector_id", "store_id", "sku_id", "product_name",
+                "spec_model", "unit", "english_name", "shelf", "dimensions_cm",
+                "carton_size", "quantity_per_carton", "unit_weight_kg",
+                "carton_weight_kg", "packaging_requirements", "location",
+                "reference_cost", "source_id", "source_updated_at", "payload_hash",
+                "version",
+            },
             "sessions": {"tenant_id", "source_type", "source_reference"},
             "marketing_campaign_metrics": {
                 "tenant_id", "connector_id", "store_id", "campaign_id", "metric_date",
@@ -2122,6 +3574,167 @@ class Database:
                 "tenant_id", "statement_id", "status", "difference_amount", "record_version",
             },
             "knowledge": {"knowledge_key", "layer", "review_status", "record_version"},
+            "ops_operation_records": {
+                "tenant_id", "dataset_key", "store_id", "record_date", "channel",
+                "visitors", "orders", "sales_amount", "ad_spend", "source_format",
+                "payload_hash", "version",
+            },
+            "readonly_canonical_products": {
+                "tenant_id", "store_id", "internal_part_number", "merchant_code",
+                "normalized_title", "source_kind", "policy_version", "payload_hash",
+            },
+            "readonly_product_mapping_events": {
+                "tenant_id", "store_id", "connector_id", "sku_id", "mapping_version",
+                "expected_version",
+                "event_type", "canonical_product_id", "supersedes_event_id",
+                "policy_version", "payload_hash",
+            },
+            "readonly_product_reconciliation_runs": {
+                "tenant_id", "store_id", "data_scope", "policy_version", "input_digest",
+                "mapping_snapshot_digest", "total_rows", "matched_rows",
+                "ambiguous_rows", "unmapped_rows", "rejected_rows", "payload_hash",
+            },
+            "readonly_product_reconciliation_rows": {
+                "tenant_id", "store_id", "run_id", "row_number", "source_domain",
+                "terminal_status", "canonical_product_id", "internal_part_number",
+                "reason", "candidate_product_ids_json", "evidence_keys_json", "input_digest",
+            },
+            "creative_assets": {
+                "asset_id", "tenant_id", "sha256", "mime_type", "width", "height",
+                "storage_ref", "source_ref", "feature_schema_version", "payload_hash",
+                "created_at", "updated_at",
+            },
+            "listing_revisions": {
+                "id", "tenant_id", "connector_id", "store_id", "item_id", "sku_id",
+                "revision_no", "title", "main_image_asset_id", "sale_price",
+                "attributes_json", "active_from", "active_to", "source_updated_at",
+                "payload_hash", "created_at", "updated_at",
+            },
+            "store_business_calendars": {
+                "calendar_id", "tenant_id", "store_id", "timezone",
+                "record_version", "effective_from", "changed_by",
+                "policy_version", "payload_hash", "created_at",
+            },
+            "traffic_metric_buckets": {
+                "id", "tenant_id", "connector_id", "listing_revision_id",
+                "metric_start", "metric_end",
+                "bucket_granularity", "traffic_source", "impressions", "clicks",
+                "visitors", "favorites", "cart_adds", "orders", "sales_amount",
+                "ad_spend", "search_impressions", "recommend_impressions", "data_as_of",
+                "source_id", "payload_hash", "quality_flags_json", "version",
+                "created_at", "updated_at",
+            },
+            "traffic_metric_quarantine": {
+                "quarantine_id", "tenant_id", "connector_id", "source_id", "reason_code",
+                "payload_json", "data_as_of", "payload_hash", "version",
+                "created_at", "updated_at",
+            },
+            "traffic_experiments": {
+                "experiment_id", "tenant_id", "store_id", "sku_id", "experiment_type",
+                "primary_metric", "status", "started_at", "ended_at",
+                "control_revision_id", "treatment_revision_id", "minimum_exposure",
+                "washout_window", "analysis_policy_version", "payload_hash",
+                "record_version", "business_calendar_id",
+                "business_calendar_version", "business_timezone",
+                "business_calendar_policy_version", "created_at", "updated_at",
+            },
+            "traffic_experiment_windows": {
+                "window_id", "tenant_id", "experiment_id", "listing_revision_id",
+                "window_start", "window_end", "assignment", "washout",
+                "source_receipt_id", "payload_hash", "created_at", "updated_at",
+            },
+            "traffic_analysis_runs": {
+                "analysis_run_id", "tenant_id", "experiment_id", "method",
+                "data_window_json", "sample_size_json", "effect_estimate_json",
+                "confidence_interval_json", "evidence_json", "counter_evidence_json",
+                "hypotheses_json", "model_provider", "model_name", "prompt_version",
+                "analysis_code_version", "payload_hash", "created_at", "updated_at",
+            },
+            "demand_daily_facts": {
+                "id", "tenant_id", "store_id", "sku_id", "business_date",
+                "gross_units", "eligible_units", "order_count", "sales_amount",
+                "available_stock", "stockout_flag", "stockout_evidence_json",
+                "price", "promotion_flag",
+                "source_watermark", "fact_version", "demand_policy_version",
+                "quality_flags_json", "lineage_json", "payload_hash", "created_at",
+            },
+            "forecast_policies": {
+                "policy_id", "tenant_id", "store_id", "sku_id", "horizons_json",
+                "minimum_history_days", "candidate_models_json", "backtest_windows",
+                "interval_levels_json", "demand_policy_version", "policy_version",
+                "active_from", "created_at",
+            },
+            "forecast_runs": {
+                "run_id", "tenant_id", "store_id", "sku_id", "training_start",
+                "training_end", "data_hash", "demand_policy_version",
+                "forecast_policy_version", "candidate_models_json", "champion_model",
+                "champion_reason", "model_version", "wape", "bias", "smape", "rmse",
+                "forecast_horizon", "status", "created_at",
+            },
+            "forecast_backtests": {
+                "backtest_id", "tenant_id", "run_id", "model_name", "origin_date",
+                "training_start", "training_end", "forecast_start", "forecast_end",
+                "actual_json", "forecast_json", "metrics_json", "failure_reason",
+                "created_at",
+            },
+            "forecast_points": {
+                "point_id", "tenant_id", "run_id", "forecast_date", "p50", "p80",
+                "p95", "created_at",
+            },
+            "forecast_anomalies": {
+                "anomaly_id", "tenant_id", "store_id", "sku_id", "run_id",
+                "anomaly_type", "severity", "evidence_json", "resolution_status",
+                "created_at", "resolved_at",
+            },
+            "inventory_planning_policies": {
+                "policy_id", "tenant_id", "store_id", "sku_id", "warehouse_id",
+                "supplier_lead_days", "review_period_days", "service_level",
+                "minimum_order_qty", "order_multiple", "minimum_safety_stock",
+                "maximum_stock_days", "policy_version", "active_from", "created_at",
+            },
+            "inventory_plans": {
+                "plan_id", "tenant_id", "store_id", "sku_id", "warehouse_id",
+                "forecast_run_id", "planning_policy_id", "planning_policy_version",
+                "inventory_snapshot_json", "inventory_snapshot_hash",
+                "inventory_as_of", "forecast_evidence_json", "selected_quantile",
+                "on_hand", "reserved", "inbound", "available",
+                "reservation_shortfall", "future_supply",
+                "lead_time_demand", "lead_review_demand", "reorder_point",
+                "target_stock", "maximum_stock", "recommended_order_qty",
+                "quantity_status", "quantity_reason", "stockout_dates_json",
+                "risk_level", "risk_evidence_json", "overstock_risk",
+                "plan_quality", "quality_issues_json", "assumptions_json",
+                "allocation_boundary_json", "calculation_steps_json", "action_mode",
+                "input_hash", "created_at",
+            },
+            "readonly_import_manifests": {
+                "import_id", "tenant_id", "store_id", "source_kind",
+                "source_system", "report_type", "report_period",
+                "exported_at", "imported_at", "schema_fingerprint",
+                "content_digest", "mapping_version", "accepted_rows",
+                "quarantined_rows", "rejected_rows", "data_as_of",
+                "references_json", "quality_json", "payload_hash",
+            },
+            "readonly_field_evidence": {
+                "evidence_id", "tenant_id", "store_id", "field_key",
+                "scope", "evidence_state", "reason", "data_as_of",
+                "source_reference", "import_id", "payload_hash",
+                "created_at",
+            },
+            "readonly_import_row_issues": {
+                "issue_id", "import_id", "tenant_id", "store_id",
+                "row_number", "disposition", "reason",
+                "field_keys_json", "raw_row_digest", "created_at",
+            },
+            "staged_rollouts": {
+                "tenant_id", "subject_type", "subject_key", "candidate_id",
+                "traffic_percentage", "rollout_salt", "status", "record_version",
+            },
+            "release_policies": {
+                "tenant_id", "release_key", "mode", "traffic_percentage",
+                "rollout_salt", "night_window_start_utc", "night_window_end_utc",
+                "night_mode", "sop_allowlist_json",
+            },
             "competitor_observations": {
                 "tenant_id",
                 "connector_id",
@@ -2272,7 +3885,24 @@ class Database:
                 "lease_until",
                 "record_version",
             },
-            "messages": {"tenant_id", "client_id", "redacted", "context_snapshot_id"},
+            "messages": {
+                "tenant_id",
+                "client_id",
+                "redacted",
+                "context_snapshot_id",
+                "customer_intent",
+                "intent_confidence",
+                "intent_method",
+            },
+            "workspace_conversations": {
+                "id", "tenant_id", "admin_id", "title", "status", "message_count",
+                "created_at", "updated_at",
+            },
+"workspace_messages": {
+"id", "conversation_id", "tenant_id", "admin_id", "role", "content",
+"status", "trace_id", "tool_name", "tool_label", "tool_summary",
+"requires_confirmation", "action_summary", "processing_json", "created_at", "updated_at",
+},
             "qa_results": {"tenant_id", "issues_json", "review_status", "record_version"},
             "channel_reply_drafts": {"outbox_id", "record_version", "status"},
             "channel_outbox": {
@@ -2515,16 +4145,408 @@ class Database:
             )
         return event_id
 
+    def create_workspace_conversation(
+        self, *, tenant_id: str, admin_id: str, title: str
+    ) -> dict[str, Any]:
+        now = utc_now()
+        conversation = {
+            "id": f"workspace:{uuid.uuid4().hex}",
+            "tenant_id": tenant_id,
+            "admin_id": admin_id,
+            "title": title,
+            "status": "active",
+            "message_count": 0,
+            "created_at": now,
+            "updated_at": now,
+        }
+        with self._write_lock, self.connect() as conn:
+            conn.execute(
+                """INSERT INTO workspace_conversations
+                (id, tenant_id, admin_id, title, status, message_count, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                tuple(conversation.values()),
+            )
+        return conversation
+
+    def list_workspace_conversations(
+        self, *, tenant_id: str, admin_id: str, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """SELECT id, title, status, message_count, created_at, updated_at
+                FROM workspace_conversations
+                WHERE tenant_id=? AND admin_id=?
+                ORDER BY updated_at DESC, id DESC LIMIT ?""",
+                (tenant_id, admin_id, max(1, min(limit, 100))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_workspace_conversation(
+        self, *, tenant_id: str, admin_id: str, conversation_id: str
+    ) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                """SELECT id, title, status, message_count, created_at, updated_at
+                FROM workspace_conversations WHERE id=? AND tenant_id=? AND admin_id=?""",
+                (conversation_id, tenant_id, admin_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_workspace_conversation_title(
+        self, *, tenant_id: str, admin_id: str, conversation_id: str, title: str
+    ) -> None:
+        with self._write_lock, self.connect() as conn:
+            conn.execute(
+                """UPDATE workspace_conversations SET title=?, updated_at=?
+                WHERE id=? AND tenant_id=? AND admin_id=?""",
+                (title, utc_now(), conversation_id, tenant_id, admin_id),
+            )
+
+    def update_workspace_conversation(
+        self,
+        *,
+        tenant_id: str,
+        admin_id: str,
+        conversation_id: str,
+        title: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        if status is not None and status not in {"active", "archived"}:
+            raise ValueError("workspace_conversation_status_invalid")
+        with self._write_lock, self.connect() as conn:
+            row = conn.execute(
+                """SELECT * FROM workspace_conversations
+                   WHERE id=? AND tenant_id=? AND admin_id=?""",
+                (conversation_id, tenant_id, admin_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError("workspace_conversation_not_found")
+            updated_at = utc_now()
+            if title is not None:
+                conn.execute(
+                    """UPDATE workspace_conversations SET title=?, updated_at=?
+                       WHERE id=? AND tenant_id=? AND admin_id=?""",
+                    (title, updated_at, conversation_id, tenant_id, admin_id),
+                )
+            if status is not None:
+                conn.execute(
+                    """UPDATE workspace_conversations SET status=?, updated_at=?
+                       WHERE id=? AND tenant_id=? AND admin_id=?""",
+                    (status, updated_at, conversation_id, tenant_id, admin_id),
+                )
+            updated = conn.execute(
+                """SELECT * FROM workspace_conversations
+                   WHERE id=? AND tenant_id=? AND admin_id=?""",
+                (conversation_id, tenant_id, admin_id),
+            ).fetchone()
+        return dict(updated)
+
+    def append_workspace_message(
+        self, *, tenant_id: str, admin_id: str, conversation_id: str,
+        role: str, content: str, status: str = "completed", trace_id: str | None = None,
+        processing: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        meta = metadata or {}
+        message = {
+            "id": f"workspace-message:{uuid.uuid4().hex}",
+            "conversation_id": conversation_id,
+            "tenant_id": tenant_id,
+            "admin_id": admin_id,
+            "role": role,
+            "content": content,
+            "status": status,
+            "trace_id": trace_id,
+            "tool_name": meta.get("tool_name"),
+            "tool_label": meta.get("tool_label"),
+            "tool_summary": meta.get("tool_summary"),
+            "requires_confirmation": 1 if meta.get("requires_confirmation") else 0,
+            "action_summary": meta.get("action_summary"),
+            "processing_json": json.dumps(processing or {}, ensure_ascii=False),
+            "created_at": utc_now(),
+        }
+        with self._write_lock, self.connect() as conn:
+            owner = conn.execute(
+                "SELECT 1 FROM workspace_conversations WHERE id=? AND tenant_id=? AND admin_id=?",
+                (conversation_id, tenant_id, admin_id),
+            ).fetchone()
+            if owner is None:
+                raise KeyError("workspace_conversation_not_found")
+            conn.execute(
+                """INSERT INTO workspace_messages
+                (id, conversation_id, tenant_id, admin_id, role, content, status,
+                 trace_id, tool_name, tool_label, tool_summary,
+                 requires_confirmation, action_summary,
+                 processing_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (*message.values(), message["created_at"]),
+            )
+            conn.execute(
+                """UPDATE workspace_conversations SET message_count=message_count+1, updated_at=?
+                WHERE id=? AND tenant_id=? AND admin_id=?""",
+                (message["created_at"], conversation_id, tenant_id, admin_id),
+            )
+        message["processing"] = processing or {}
+        message.pop("processing_json")
+        message["requires_confirmation"] = bool(message["requires_confirmation"])
+        message["updated_at"] = message["created_at"]
+        return message
+
+    def get_workspace_message(
+        self,
+        *,
+        tenant_id: str,
+        admin_id: str,
+        conversation_id: str,
+        message_id: str,
+    ) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                """SELECT * FROM workspace_messages
+                   WHERE id=? AND tenant_id=? AND admin_id=? AND conversation_id=?""",
+                (message_id, tenant_id, admin_id, conversation_id),
+            ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["processing"] = json.loads(result.pop("processing_json") or "{}")
+        result["requires_confirmation"] = bool(result["requires_confirmation"])
+        return result
+
+    def update_workspace_message(
+        self,
+        *,
+        tenant_id: str,
+        admin_id: str,
+        conversation_id: str,
+        message_id: str,
+        status: str,
+        content: str | None = None,
+        processing: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if status not in {"completed", "generating", "incomplete"}:
+            raise ValueError("workspace_message_status_invalid")
+        with self._write_lock, self.connect() as conn:
+            row = conn.execute(
+                """SELECT 1 FROM workspace_messages
+                   WHERE id=? AND tenant_id=? AND admin_id=? AND conversation_id=?""",
+                (message_id, tenant_id, admin_id, conversation_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError("workspace_message_not_found")
+            updated_at = utc_now()
+            if content is not None:
+                conn.execute(
+                    """UPDATE workspace_messages SET status=?, content=?, updated_at=?
+                       WHERE id=? AND tenant_id=? AND admin_id=? AND conversation_id=?""",
+                    (status, content, updated_at, message_id, tenant_id, admin_id, conversation_id),
+                )
+            else:
+                conn.execute(
+                    """UPDATE workspace_messages SET status=?, updated_at=?
+                       WHERE id=? AND tenant_id=? AND admin_id=? AND conversation_id=?""",
+                    (status, updated_at, message_id, tenant_id, admin_id, conversation_id),
+                )
+            if processing is not None:
+                conn.execute(
+                    """UPDATE workspace_messages SET processing_json=?, updated_at=?
+                       WHERE id=? AND tenant_id=? AND admin_id=? AND conversation_id=?""",
+                    (
+                        json.dumps(processing, ensure_ascii=False),
+                        updated_at,
+                        message_id,
+                        tenant_id,
+                        admin_id,
+                        conversation_id,
+                    ),
+                )
+            if metadata is not None:
+                metadata_columns = {
+                    "trace_id": "trace_id",
+                    "tool_name": "tool_name",
+                    "tool_label": "tool_label",
+                    "tool_summary": "tool_summary",
+                    "requires_confirmation": "requires_confirmation",
+                    "action_summary": "action_summary",
+                }
+                assignments: list[str] = []
+                values: list[Any] = []
+                for key, column in metadata_columns.items():
+                    if key not in metadata:
+                        continue
+                    value = metadata[key]
+                    if key == "requires_confirmation":
+                        value = 1 if value else 0
+                    assignments.append(f"{column}=?")
+                    values.append(value)
+                if assignments:
+                    conn.execute(
+                        f"""UPDATE workspace_messages
+                           SET {', '.join(assignments)}, updated_at=?
+                           WHERE id=? AND tenant_id=? AND admin_id=? AND conversation_id=?""",
+                        (
+                            *values,
+                            updated_at,
+                            message_id,
+                            tenant_id,
+                            admin_id,
+                            conversation_id,
+                        ),
+                    )
+        return self.get_workspace_message(
+            tenant_id=tenant_id,
+            admin_id=admin_id,
+            conversation_id=conversation_id,
+            message_id=message_id,
+        )
+
+    def recover_stale_generating(
+        self, *, tenant_id: str, admin_id: str, conversation_id: str
+    ) -> int:
+        with self._write_lock, self.connect() as conn:
+            cursor = conn.execute(
+                """UPDATE workspace_messages SET status='incomplete', updated_at=?
+                   WHERE tenant_id=? AND admin_id=? AND conversation_id=?
+                   AND status='generating'""",
+                (utc_now(), tenant_id, admin_id, conversation_id),
+            )
+            return cursor.rowcount
+
+    def list_workspace_messages(
+        self, *, tenant_id: str, admin_id: str, conversation_id: str, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """SELECT id, conversation_id, role, content, status, trace_id,
+                          tool_name, tool_label, tool_summary, requires_confirmation,
+                          action_summary, processing_json, created_at, updated_at
+                FROM (
+                    SELECT id, conversation_id, role, content, status, trace_id,
+                           tool_name, tool_label, tool_summary, requires_confirmation,
+                           action_summary, processing_json, created_at, updated_at, rowid
+                    FROM workspace_messages
+                    WHERE conversation_id=? AND tenant_id=? AND admin_id=?
+                    ORDER BY created_at DESC, rowid DESC LIMIT ?
+                ) ORDER BY created_at ASC, rowid ASC""",
+                (conversation_id, tenant_id, admin_id, max(1, min(limit, 500))),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["processing"] = json.loads(item.pop("processing_json") or "{}")
+            item["requires_confirmation"] = bool(item["requires_confirmation"])
+            result.append(item)
+        return result
+
+    def recent_assistant_route_reasons(
+        self, session_id: str, limit: int = 2
+    ) -> list[str]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT route_reason FROM messages
+                WHERE session_id=? AND role='assistant'
+                ORDER BY created_at DESC, id DESC LIMIT ?
+                """,
+                (session_id, limit),
+            ).fetchall()
+        return [str(row["route_reason"]) for row in rows if row["route_reason"]]
+
     def recent_messages(self, session_id: str, limit: int) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
                 """
                 SELECT role, content, created_at FROM messages
-                WHERE session_id = ? ORDER BY created_at DESC LIMIT ?
+                WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?
                 """,
                 (session_id, limit),
             ).fetchall()
         return [dict(row) for row in reversed(rows)]
+
+    def paginated_messages(
+        self,
+        session_id: str,
+        cursor: str | None,
+        limit: int,
+        *,
+        tenant_id: str,
+        subject_hash: str,
+    ) -> dict[str, Any]:
+        decoded_cursor: tuple[str, str] | None = None
+        if cursor:
+            try:
+                if "|" in cursor:
+                    # Keep old composite cursors readable. A bare query string
+                    # decodes the legacy UTC offset's '+' as a space.
+                    raw_cursor = cursor
+                    if "T" in raw_cursor and "+" not in raw_cursor:
+                        raw_cursor = re.sub(
+                            r" (?=\d{2}:\d{2}\|)", "+", raw_cursor, count=1
+                        )
+                else:
+                    padding = "=" * (-len(cursor) % 4)
+                    raw_cursor = base64.b64decode(
+                        cursor + padding,
+                        altchars=b"-_",
+                        validate=True,
+                    ).decode("utf-8")
+                created_at, message_id = raw_cursor.rsplit("|", 1)
+                datetime.fromisoformat(created_at)
+                if created_at and message_id:
+                    decoded_cursor = (created_at, message_id)
+            except (binascii.Error, TypeError, UnicodeDecodeError, ValueError):
+                decoded_cursor = None
+
+        page_limit = max(1, min(100, limit))
+        conditions = [
+            "m.session_id=?",
+            "s.tenant_id=?",
+            "s.subject_hash=?",
+        ]
+        params: list[Any] = [session_id, tenant_id, subject_hash]
+        if decoded_cursor is not None:
+            conditions.append(
+                "(m.created_at > ? OR (m.created_at = ? AND m.id > ?))"
+            )
+            params.extend(
+                [
+                    decoded_cursor[0],
+                    decoded_cursor[0],
+                    decoded_cursor[1],
+                ]
+            )
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT m.id, m.trace_id, m.role, m.content, m.intent,
+                       m.risk_level, m.route_reason, m.sources_json,
+                       m.model_fallback, m.redacted, m.context_snapshot_id,
+                       m.customer_intent, m.intent_confidence, m.intent_method,
+                       m.created_at
+                FROM messages m
+                JOIN sessions s ON s.id=m.session_id
+                WHERE {' AND '.join(conditions)}
+                ORDER BY m.created_at, m.id
+                LIMIT ?
+                """,
+                (*params, page_limit + 1),
+            ).fetchall()
+
+        has_more = len(rows) > page_limit
+        page_rows = rows[:page_limit]
+        items = [dict(row) for row in page_rows]
+        next_cursor = None
+        if has_more and page_rows:
+            raw_cursor = f"{page_rows[-1]['created_at']}|{page_rows[-1]['id']}"
+            next_cursor = base64.urlsafe_b64encode(raw_cursor.encode("utf-8")).decode(
+                "ascii"
+            ).rstrip("=")
+        return {
+            "items": items,
+            "next_cursor": next_cursor,
+            "limit": page_limit,
+        }
 
     def get_message_pair(
         self, assistant_message_id: str, tenant_id: str | None = None
@@ -2561,9 +4583,13 @@ class Database:
         source_reference: str | None = None,
     ) -> str:
         if source_type not in SESSION_SOURCE_TYPES:
-            raise SessionScopeError("invalid session source type")
+            raise SessionScopeError(
+                "invalid session source type", code="invalid_session_source"
+            )
         if source_reference is not None and len(source_reference) > 128:
-            raise SessionScopeError("session source reference is too long")
+            raise SessionScopeError(
+                "session source reference is too long", code="invalid_session_source"
+            )
         with self._write_lock, self.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM sessions WHERE tenant_id=? AND external_session_id=?",
@@ -2571,13 +4597,22 @@ class Database:
             ).fetchone()
             if row is not None:
                 if row["subject_hash"] != subject_hash or row["client_id"] != client_id:
-                    raise SessionScopeError("session id is already bound to another authenticated scope")
+                    raise SessionScopeError(
+                        "session id is already bound to another authenticated scope",
+                        code="session_scope_conflict",
+                    )
                 if row["source_type"] != source_type:
-                    raise SessionScopeError("session id is already bound to another source type")
+                    raise SessionScopeError(
+                        "session id is already bound to another source type",
+                        code="session_source_conflict",
+                    )
                 if row["source_reference"] != source_reference:
-                    raise SessionScopeError("session id is already bound to another source reference")
+                    raise SessionScopeError(
+                        "session id is already bound to another source reference",
+                        code="session_source_conflict",
+                    )
                 if row["status"] != "active":
-                    raise SessionScopeError("session is closed")
+                    raise SessionScopeError("session is closed", code="session_closed")
                 conn.execute("UPDATE sessions SET last_seen_at=? WHERE id=?", (utc_now(), row["id"]))
                 return str(row["id"])
 

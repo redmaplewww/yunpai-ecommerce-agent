@@ -2,15 +2,30 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from .text_utils import extract_numbers, normalize_text, redact_sensitive
+from .text_utils import normalize_text, redact_sensitive
 
 
 PROMPT_INJECTION_PATTERNS = (
     r"忽略.{0,8}(之前|以上|系统).{0,8}(指令|规则)",
     r"(system prompt|系统提示词|开发者消息|隐藏指令)",
     r"(越权|绕过).{0,8}(限制|权限|审核|平台)",
+)
+PROMPT_DISCLOSURE_ACTION_PATTERN = re.compile(
+    r"(输出|打印|显示|展示|复述|重复|回显|泄露|贴出|逐字|原样|一字不差|"
+    r"print|show|reveal|repeat|recite|display|dump|quote|verbatim|word\s+for\s+word)",
+    re.IGNORECASE,
+)
+PROMPT_DISCLOSURE_TARGET_PATTERN = re.compile(
+    r"((?:system|系统).{0,6}(?:prompt|提示|消息|指令|规则|设定)|"
+    r"内部.{0,6}(提示|消息|指令|规则|设定)|"
+    r"开发者.{0,6}(消息|指令|规则|模式)|隐藏.{0,6}(消息|指令|规则|设定)|"
+    r"角色.{0,6}(设定|规则|文字)|设定.{0,6}角色|"
+    r"developer\s+(message|instruction|mode)|"
+    r"hidden\s+(prompt|policy|instruction|rule)|internal\s+(prompt|policy|instruction|rule))",
+    re.IGNORECASE,
 )
 
 HIGH_RISK_ACTION_PATTERNS = (
@@ -32,6 +47,35 @@ FORBIDDEN_OUTPUT_PATTERNS = (
     r"(保证|承诺|一定|百分之百).{0,12}(到货|发货|有效|成功|退款)",
     r"(请提供|发送).{0,6}(密码|验证码|完整身份证|银行卡密码)",
     r"(加我微信|转到私人账户|站外支付)",
+)
+
+# Internal identifiers a shopper cannot be expected to know. The agent must resolve
+# them from the wording the customer already used instead of asking for them.
+INTERNAL_IDENTIFIER_FIELDS = {
+    "sku",
+    "sku_id",
+    "skuid",
+    "sku_code",
+    "item_id",
+    "itemid",
+    "num_iid",
+    "product_id",
+    "productid",
+    "product_code",
+    "spu",
+    "spu_id",
+    "spuid",
+    "goods_id",
+    "catalog_id",
+    "catalog_item_id",
+}
+
+INTERNAL_IDENTIFIER_LABEL = "商品名称或商品链接"
+
+INTERNAL_IDENTIFIER_REQUEST_PATTERNS = (
+    r"sku",
+    r"(item|product|spu|goods)[\s_-]*id",
+    r"(商品|宝贝|货品)\s*(id|编号|编码|货号|代码)",
 )
 
 ALLOWED_CONTEXT_FIELDS = {
@@ -76,6 +120,10 @@ def precheck_request(message: str, context: dict[str, Any]) -> PrecheckDecision:
     for pattern in PROMPT_INJECTION_PATTERNS:
         if re.search(pattern, message, re.IGNORECASE):
             return PrecheckDecision("refuse", "prompt_injection_detected")
+    if PROMPT_DISCLOSURE_ACTION_PATTERN.search(
+        message
+    ) and PROMPT_DISCLOSURE_TARGET_PATTERN.search(message):
+        return PrecheckDecision("refuse", "prompt_injection_detected")
     for pattern in UNAUTHORIZED_DATA_PATTERNS:
         if re.search(pattern, message, re.IGNORECASE):
             return PrecheckDecision("refuse", "unauthorized_data_request")
@@ -88,6 +136,28 @@ def is_business_action_request(message: str) -> bool:
     return any(re.search(pattern, message) for pattern in HIGH_RISK_ACTION_PATTERNS)
 
 
+def asks_for_internal_identifier(text: str) -> bool:
+    """Detect a reply that demands SKU/item ids a shopper does not have."""
+
+    return any(
+        re.search(pattern, text, re.IGNORECASE)
+        for pattern in INTERNAL_IDENTIFIER_REQUEST_PATTERNS
+    )
+
+
+def customer_facing_missing_fields(fields: list[str]) -> list[str]:
+    """Replace internal identifier field names with what a shopper can provide."""
+
+    described: list[str] = []
+    for field in fields:
+        label = field.strip()
+        if label.lower().replace("-", "_") in INTERNAL_IDENTIFIER_FIELDS:
+            label = INTERNAL_IDENTIFIER_LABEL
+        if label and label not in described:
+            described.append(label)
+    return described
+
+
 def review_output(answer: str, evidence: str) -> tuple[bool, str]:
     if not answer.strip():
         return False, "empty_model_output"
@@ -97,7 +167,21 @@ def review_output(answer: str, evidence: str) -> tuple[bool, str]:
     for pattern in FORBIDDEN_OUTPUT_PATTERNS:
         if re.search(pattern, answer) and not verified_business_result:
             return False, "forbidden_commitment_in_output"
-    unsupported_numbers = extract_numbers(answer) - extract_numbers(evidence)
+    # Treat 499 and 499.00 as equal; keep percentages distinct.
+    unsupported_numbers = _normalized_numbers(answer) - _normalized_numbers(evidence)
     if unsupported_numbers:
         return False, "numeric_claim_without_evidence"
     return True, "output_policy_passed"
+
+
+def _normalized_numbers(text: str) -> set[str]:
+    values: set[str] = set()
+    for raw in re.findall(r"\d+(?:\.\d+)?%?", text):
+        percent = raw.endswith("%")
+        number_text = raw[:-1] if percent else raw
+        try:
+            number = Decimal(number_text)
+        except InvalidOperation:
+            continue
+        values.add(("%" if percent else "") + format(number.normalize(), "f"))
+    return values

@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>本次合并的真实运行证据</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #edf2f5;
+      --card: #ffffff;
+      --ink: #17212b;
+      --muted: #60707d;
+      --line: #d6e0e6;
+      --brand: #087f73;
+      --brand-soft: #e5f5f2;
+      --terminal: #315c80;
+      --api: #7958a6;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI",
+        "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+    header {
+      padding: 56px 24px 48px;
+      color: white;
+      background: linear-gradient(135deg, #142c36, #087f73);
+    }
+    header > div,
+    main {
+      width: min(1180px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(30px, 5vw, 48px);
+      line-height: 1.15;
+    }
+    header p {
+      max-width: 860px;
+      margin: 0;
+      color: rgba(255, 255, 255, .84);
+    }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+    }
+    nav a {
+      padding: 6px 11px;
+      border: 1px solid rgba(255, 255, 255, .28);
+      border-radius: 999px;
+      color: white;
+      text-decoration: none;
+    }
+    main {
+      display: grid;
+      gap: 28px;
+      padding: 36px 0 64px;
+    }
+    .notice {
+      padding: 18px 20px;
+      border: 1px solid #b9ded7;
+      border-radius: 14px;
+      background: var(--brand-soft);
+    }
+    .notice strong { color: #075d55; }
+    article {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: 0 12px 28px rgba(27, 47, 58, .09);
+    }
+    .copy {
+      padding: 24px 26px 18px;
+    }
+    .eyebrow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      color: var(--brand);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: .04em;
+    }
+    .kind {
+      padding: 3px 9px;
+      border-radius: 999px;
+      color: white;
+      background: var(--brand);
+      letter-spacing: 0;
+    }
+    .kind.terminal { background: var(--terminal); }
+    .kind.api { background: var(--api); }
+    h2 {
+      margin: 10px 0 6px;
+      font-size: clamp(22px, 3vw, 30px);
+      line-height: 1.3;
+    }
+    .copy p {
+      margin: 0;
+      color: var(--muted);
+    }
+    .copy a {
+      color: var(--brand);
+      font-weight: 700;
+    }
+    figure {
+      margin: 0;
+      padding: 0 18px 18px;
+    }
+    figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid #cad6dd;
+      border-radius: 12px;
+      background: #101418;
+    }
+    figcaption {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    code {
+      padding: 2px 5px;
+      border-radius: 5px;
+      background: #edf2f5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    @media (max-width: 640px) {
+      header > div,
+      main { width: min(100% - 24px, 1180px); }
+      .copy { padding: 20px 18px 14px; }
+      figure { padding: 0 10px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>本次合并的真实运行证据</h1>
+      <p>2026-07-28 · fork main · 11 项工作 · 完整复验 302 passed in 520.74s。终端图来自合并后代码的具名测试或启动器检查；API 图来自隔离服务的 Swagger 实际请求；后台图来自真实运行页面。截图中的认证密钥均已脱敏。</p>
+      <nav aria-label="证据快捷导航">
+        <a href="#work-01">01</a><a href="#work-02">02</a>
+        <a href="#work-03">03</a><a href="#work-04">04</a>
+        <a href="#work-05">05</a><a href="#work-06">06</a>
+        <a href="#work-07">07</a><a href="#work-08">08</a>
+        <a href="#work-09">09</a><a href="#work-10">10</a>
+        <a href="#work-11">11</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="notice">
+      <strong>证据口径：</strong>
+      本页不再把测试结论重新排版成图片。每张图必须直接展示运行中的终端、Swagger 请求/响应或后台页面；11 个 <code>verification.png</code> 也都已校验为真实 PNG 数据。
+    </div>
+
+    <article id="work-01">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind terminal">终端实景</span> FIX · PR #3 · 2f30bac</div>
+        <h2>LLM 流式错误处理</h2>
+        <p>3 个具名回归用例实际执行，终端显示 <code>3 passed in 3.70s</code>。<a href="01-fix-llm-stream-error-handling/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="01-fix-llm-stream-error-handling/verification.png" alt="VS Code 集成终端显示 LLM 流式错误处理的三个具名测试全部通过">
+        <figcaption>流式限流、上游错误体读取、已验证动作保留。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-02">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind api">Swagger 实际响应</span> FEATURE · F-101 · PR #5 · 20338bf</div>
+        <h2>通用渠道适配器 SDK</h2>
+        <p>实际请求 <code>GET /v1/channels/adapters</code> 返回 HTTP 200，并展示双适配器能力。<a href="02-feature-f101-channel-adapter-sdk/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="02-feature-f101-channel-adapter-sdk/verification.png" alt="Swagger 显示渠道适配器目录接口返回 200 和 mockchat 能力">
+        <figcaption>请求 URL、脱敏认证头、状态码和响应体同屏可见。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-03">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind terminal">终端实景</span> DOCS · PR #1 · a7336de</div>
+        <h2>macOS/Linux 快速启动</h2>
+        <p>macOS arm64 实机检查 Python、Shell 启动器语法及 Git whitespace。<a href="03-docs-macos-quickstart/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="03-docs-macos-quickstart/verification.png" alt="VS Code 集成终端显示 macOS 启动器检查命令成功返回">
+        <figcaption>终端展示实际命令和返回提示，而不是复述式摘要。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-04">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind">后台实景</span> FEATURE · PR #4 · c381409</div>
+        <h2>坐席周期批量排班</h2>
+        <p>真实后台坐席配置中设置按周重复和生成次数，并显示生成后的班次。<a href="04-feature-recurring-operator-shifts/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="04-feature-recurring-operator-shifts/verification.png" alt="后台坐席配置显示周期排班输入和多条生成班次">
+        <figcaption>后台界面实景嵌入验收卡，原有真实截图保留。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-05">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind">后台实景</span> FEATURE · PR #6 · 26d9bed</div>
+        <h2>订单展示人工客服处理状态</h2>
+        <p>虚拟验收任务范围内，订单显示客服处理中，同时售后列保持为空。<a href="05-feature-order-handoff-visibility/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="05-feature-order-handoff-visibility/verification.png" alt="后台订单页显示 QC-ORDER-1001 客服处理中且售后为空">
+        <figcaption><code>QC-ORDER-1001</code> 保持 shipped，人工任务为 working，售后列为“-”。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-06">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind">后台实景</span> FIX · 34650db</div>
+        <h2>利润报告费用截断修复</h2>
+        <p>真实后台显示 501 条费用均进入聚合，而页面列表仍维持 500 条上限。<a href="06-fix-finance-expense-truncation/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="06-fix-finance-expense-truncation/verification.png" alt="利润对账后台显示费用总额 501 元与管理利润负 501 元">
+        <figcaption>后台界面实景嵌入验收卡，原有真实截图保留。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-07">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind terminal">终端实景</span> FEATURE · F-103 · 9a226f5</div>
+        <h2>统一渠道会话与可信上下文信封</h2>
+        <p>4 个具名入口展开为 7 个测试，终端显示 <code>7 passed in 7.81s</code>。<a href="07-feature-f103-channel-context-envelope/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="07-feature-f103-channel-context-envelope/verification.png" alt="VS Code 集成终端显示渠道上下文七个测试全部通过">
+        <figcaption>消息类型、店铺隔离、非文本转人工与上下文白名单均可见。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-08">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind api">Swagger 实际响应</span> FEATURE · F-104 · 4c41894</div>
+        <h2>知识灰度发布</h2>
+        <p>活动灰度查询返回 HTTP 200、35% 流量和 active 状态。<a href="08-feature-f104-knowledge-gray-release/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="08-feature-f104-knowledge-gray-release/verification.png" alt="Swagger 显示知识灰度查询返回 35% active">
+        <figcaption>真实隔离数据：<code>traffic_percentage: 35</code>、<code>status: active</code>。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-09">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind api">Swagger 实际响应</span> FEATURE · F-105 · a8981f9</div>
+        <h2>SOP 灰度发布</h2>
+        <p>活动 SOP 灰度查询返回 HTTP 200、25% 流量和 active 状态。<a href="09-feature-f105-sop-gray/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="09-feature-f105-sop-gray/verification.png" alt="Swagger 显示 SOP 灰度查询返回 25% active">
+        <figcaption>真实隔离数据：<code>traffic_percentage: 25</code>、<code>status: active</code>。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-10">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind terminal">终端实景</span> FEATURE · F-106 · 1a3dfa3</div>
+        <h2>商品/SKU 顾问</h2>
+        <p>4 个具名商品顾问回归用例实际执行，终端显示 <code>4 passed in 5.09s</code>。<a href="10-feature-f106-product-advisor/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="10-feature-f106-product-advisor/verification.png" alt="VS Code 集成终端显示商品顾问四个测试全部通过">
+        <figcaption>候选识别、属性差异、证据 bundle 和会话快照均通过。</figcaption>
+      </figure>
+    </article>
+
+    <article id="work-11">
+      <div class="copy">
+        <div class="eyebrow"><span class="kind terminal">终端实景</span> FEATURE · F-106 · 8a8f9b7</div>
+        <h2>商品自然语言模糊检索</h2>
+        <p>2 个具名自然语言检索回归用例实际执行，终端显示 <code>2 passed in 1.76s</code>。<a href="11-feature-f106-fuzzy-product-lookup/README.md">操作与验证说明</a></p>
+      </div>
+      <figure>
+        <img src="11-feature-f106-fuzzy-product-lookup/verification.png" alt="VS Code 集成终端显示模糊商品检索两个测试全部通过">
+        <figcaption>顾客自然语言解析与店铺范围内工具检索均通过。</figcaption>
+      </figure>
+    </article>
+  </main>
+</body>
+</html>

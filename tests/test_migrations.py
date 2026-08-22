@@ -13,7 +13,7 @@ def test_legacy_v1_database_upgrades_without_rebuild(tmp_path) -> None:
         Database._apply_v1(conn)
     db.initialize()
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     with db.connect() as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         message_columns = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
@@ -56,7 +56,15 @@ def test_legacy_v1_database_upgrades_without_rebuild(tmp_path) -> None:
         "agent_invocations",
         "channel_agent_jobs",
     } <= tables
-    assert {"tenant_id", "client_id", "redacted", "context_snapshot_id"} <= message_columns
+    assert {
+        "tenant_id",
+        "client_id",
+        "redacted",
+        "context_snapshot_id",
+        "customer_intent",
+        "intent_confidence",
+        "intent_method",
+    } <= message_columns
     assert {"source_type", "source_reference"} <= session_columns
     with db.connect() as conn:
         handoff_columns = {row[1] for row in conn.execute("PRAGMA table_info(handoff_tasks)")}
@@ -101,6 +109,64 @@ def test_legacy_v1_database_upgrades_without_rebuild(tmp_path) -> None:
     assert {"knowledge_key", "layer", "review_status", "record_version"} <= knowledge_columns
 
 
+def test_v25_database_upgrades_and_preserves_intent_history(tmp_path) -> None:
+    db = Database(tmp_path / "v25-intent.sqlite3")
+    with db.connect() as conn:
+        conn.execute(
+            "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        for version in range(1, 26):
+            getattr(Database, f"_apply_v{version}")(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                (version, "2026-08-17T00:00:00+00:00"),
+            )
+        conn.execute(
+            """
+            INSERT INTO messages(
+                id, trace_id, session_id, role, content, intent, risk_level,
+                route_reason, sources_json, model_fallback, created_at,
+                tenant_id, client_id, redacted, context_snapshot_id
+            ) VALUES (?, ?, ?, 'user', ?, ?, ?, ?, '[]', 0, ?, ?, ?, 0, NULL)
+            """,
+            (
+                "legacy-intent-message",
+                "legacy-intent-trace",
+                "legacy-intent-session",
+                "历史消息不应丢失",
+                "general",
+                "pending",
+                "legacy",
+                "2026-08-17T00:00:00+00:00",
+                "tenant-intent",
+                "client-intent",
+            ),
+        )
+
+    db.initialize()
+    db.initialize()
+
+    assert db.schema_version() == Database.SCHEMA_VERSION
+    with db.connect() as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
+        row = conn.execute(
+            "SELECT id, content, customer_intent, intent_confidence, intent_method "
+            "FROM messages WHERE id='legacy-intent-message'"
+        ).fetchone()
+        migrations = {
+            item[0] for item in conn.execute("SELECT version FROM schema_migrations")
+        }
+    assert {"customer_intent", "intent_confidence", "intent_method"} <= columns
+    assert dict(row) == {
+        "id": "legacy-intent-message",
+        "content": "历史消息不应丢失",
+        "customer_intent": None,
+        "intent_confidence": None,
+        "intent_method": None,
+    }
+    assert {26, 27} <= migrations
+
+
 def test_v7_database_upgrades_to_v8_without_losing_competitor_data(tmp_path) -> None:
     db = Database(tmp_path / "v7.sqlite3")
     db.path.parent.mkdir(parents=True, exist_ok=True)
@@ -133,7 +199,7 @@ def test_v7_database_upgrades_to_v8_without_losing_competitor_data(tmp_path) -> 
 
     db.initialize()
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     with db.connect() as conn:
         columns = {
             row[1] for row in conn.execute("PRAGMA table_info(competitor_observations)")
@@ -312,7 +378,7 @@ def test_v12_active_sop_run_gains_resumable_step_ledger(tmp_path) -> None:
             FROM sop_step_runs WHERE run_id='run-v12' ORDER BY step_index
             """
         ).fetchall()
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     assert dict(run) == {
         "current_step_index": 0,
         "record_version": 1,
@@ -351,7 +417,7 @@ def test_v13_database_gains_competitive_monitoring_tables(tmp_path) -> None:
 
     db.initialize()
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     with db.connect() as conn:
         monitor_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(competitive_monitors)")
@@ -421,7 +487,7 @@ def test_v15_database_gains_durable_channel_agent_tables_without_replaying_histo
 
     db.initialize()
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     with db.connect() as conn:
         tables = {
             row[0]
@@ -479,7 +545,7 @@ def test_v16_database_gains_competitive_entity_evidence_without_reclassifying_hi
 
     db.initialize()
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     with db.connect() as conn:
         tables = {
             row[0]
@@ -515,22 +581,39 @@ def test_v17_database_upgrades_to_current_without_losing_release_policy(tmp_path
                 (version, "2026-07-22T00:00:00+00:00"),
             )
 
-    release = ReleaseService(db).create(
-        "tenant-v17",
-        ReleasePolicyCreateRequest(
-            release_key="customer-service",
-            name="历史客服发布策略",
-            platform="taobao",
-            store_id="store-v17",
-            mode="shadow",
-            intent_allowlist=["faq"],
-        ),
-        "legacy-admin",
-    )
+    # Written with the v17-era column set: a legacy row must survive every
+    # later migration without being reshaped by today's service code.
+    with db.connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO release_policies(
+                id, tenant_id, release_key, version, name, platform, store_id,
+                mode, traffic_percentage, intent_allowlist_json, max_risk_level,
+                require_sources, allow_model_fallback, min_replay_cases,
+                max_replay_failure_rate, max_replay_severe_errors,
+                runtime_min_samples, max_runtime_failure_rate,
+                max_runtime_severe_errors, rollout_salt, status,
+                latest_replay_run_id, evaluation_passed, evaluation_json,
+                pause_reason, record_version, created_by, approved_by,
+                created_at, updated_at, evaluated_at, approved_at,
+                activated_at, paused_at, retired_at
+            ) VALUES (?, 'tenant-v17', 'customer-service', 1, '历史客服发布策略',
+                      'taobao', 'store-v17', 'shadow', 0, '["faq"]', 'low', 1, 0,
+                      20, 0.02, 0, 100, 0.02, 0, 'legacy-salt', 'draft', NULL,
+                      NULL, NULL, NULL, 1, 'legacy-admin', NULL, ?, ?, NULL, NULL,
+                      NULL, NULL, NULL)
+            """,
+            (
+                "release-legacy-v17",
+                "2026-07-22T00:00:00+00:00",
+                "2026-07-22T00:00:00+00:00",
+            ),
+        )
+    release = {"id": "release-legacy-v17"}
 
     db.initialize()
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     with db.connect() as conn:
         tables = {
             row[0]
@@ -643,7 +726,7 @@ def test_v18_handoff_tasks_gain_queue_sla_and_event_history_without_state_loss(
             FROM handoff_task_events WHERE handoff_id='handoff-v18'
             """
         ).fetchone()
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     assert task["status"] == "working"
     assert task["assigned_to"] == "operator-v18"
     assert task["priority"] == "normal"
@@ -725,7 +808,7 @@ def test_v19_admins_gain_staffing_profiles_and_tenant_safe_memberships(
                 WHERE queue_id='queue-v19'
                 """
             )
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     assert dict(profile) == {
         "admin_id": "admin-v19",
         "display_name": "Legacy operator",
@@ -860,7 +943,7 @@ def test_v20_database_gains_schedules_heartbeats_and_durable_dispatch(tmp_path) 
             "SELECT MAX(version) FROM schema_migrations"
         ).fetchone()[0]
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     assert dict(profile) == {
         "dispatch_mode": "automatic",
         "schedule_mode": "unrestricted",
@@ -878,7 +961,7 @@ def test_v20_database_gains_schedules_heartbeats_and_durable_dispatch(tmp_path) 
         "attempt_count": 0,
     }
     assert {"handoff_operator_shifts", "handoff_dispatch_alerts"} <= tables
-    assert migration_version == 22
+    assert migration_version == Database.SCHEMA_VERSION
 
 
 def test_v21_session_sources_are_classified_during_upgrade(tmp_path) -> None:
@@ -936,7 +1019,7 @@ def test_v21_session_sources_are_classified_during_upgrade(tmp_path) -> None:
             """
         ).fetchall()
 
-    assert db.schema_version() == 22
+    assert db.schema_version() == Database.SCHEMA_VERSION
     assert [dict(row) for row in rows] == [
         {"id": "session-api", "source_type": "api", "source_reference": None},
         {"id": "session-channel", "source_type": "channel", "source_reference": None},
@@ -947,3 +1030,177 @@ def test_v21_session_sources_are_classified_during_upgrade(tmp_path) -> None:
             "source_reference": "legacy-virtual",
         },
     ]
+
+
+def test_v23_database_gains_staged_rollouts_for_gray_release(tmp_path) -> None:
+    db = Database(tmp_path / "v23-rollouts.sqlite3")
+    db.path.parent.mkdir(parents=True, exist_ok=True)
+    with db.connect() as conn:
+        conn.execute(
+            "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        for version in range(1, 24):
+            getattr(Database, f"_apply_v{version}")(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                (version, "2026-07-26T00:00:00+00:00"),
+            )
+
+    db.initialize()
+
+    assert db.schema_version() == Database.SCHEMA_VERSION
+    with db.connect() as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(staged_rollouts)")}
+        conn.execute(
+            """
+            INSERT INTO staged_rollouts(
+                id, tenant_id, subject_type, subject_key, candidate_id, baseline_id,
+                traffic_percentage, rollout_salt, status, note, record_version,
+                created_by, completed_by, created_at, updated_at, completed_at
+            ) VALUES ('rollout-a', 'tenant-a', 'knowledge', 'key-a', 'candidate-a',
+                      NULL, 30, 'salt-a', 'active', NULL, 1, 'admin-a', NULL,
+                      '2026-07-27T00:00:00+00:00', '2026-07-27T00:00:00+00:00', NULL)
+            """
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                """
+                INSERT INTO staged_rollouts(
+                    id, tenant_id, subject_type, subject_key, candidate_id, baseline_id,
+                    traffic_percentage, rollout_salt, status, note, record_version,
+                    created_by, completed_by, created_at, updated_at, completed_at
+                ) VALUES ('rollout-b', 'tenant-a', 'knowledge', 'key-a', 'candidate-b',
+                          NULL, 60, 'salt-b', 'active', NULL, 1, 'admin-a', NULL,
+                          '2026-07-27T00:00:00+00:00', '2026-07-27T00:00:00+00:00', NULL)
+                """
+            )
+    assert {
+        "tenant_id", "subject_type", "subject_key", "candidate_id",
+        "traffic_percentage", "rollout_salt", "status", "record_version",
+    } <= columns
+
+
+def test_v24_release_policies_gain_night_watch_and_sop_allowlist(tmp_path) -> None:
+    db = Database(tmp_path / "v24-night.sqlite3")
+    db.path.parent.mkdir(parents=True, exist_ok=True)
+    with db.connect() as conn:
+        conn.execute(
+            "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        for version in range(1, 25):
+            getattr(Database, f"_apply_v{version}")(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                (version, "2026-07-27T00:00:00+00:00"),
+            )
+
+    db.initialize()
+
+    assert db.schema_version() == Database.SCHEMA_VERSION
+    with db.connect() as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(release_policies)")}
+    assert {
+        "night_window_start_utc", "night_window_end_utc", "night_mode",
+        "sop_allowlist_json",
+    } <= columns
+
+
+def test_v25_database_applies_v26_competitor_observation_columns(tmp_path) -> None:
+    db = Database(tmp_path / "v26-competitive-observations.sqlite3")
+    db.path.parent.mkdir(parents=True, exist_ok=True)
+    with db.connect() as conn:
+        conn.execute(
+            "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        for version in range(1, 26):
+            getattr(Database, f"_apply_v{version}")(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                (version, "2026-08-05T00:00:00+00:00"),
+            )
+        conn.execute(
+            """
+            INSERT INTO competitor_observations(
+                id, tenant_id, connector_id, store_id, subject_sku,
+                competitor_name, competitor_sku, subject_price, competitor_price,
+                currency, source_type, source_ref, is_estimate, observed_at,
+                source_id, created_at, payload_hash, entity_match_id
+            ) VALUES ('observation-v25', 'tenant-v26', 'feed-v26', 'store-v26',
+                      'sku-v26', '历史竞店', 'comp-v26', '100', '90', 'CNY',
+                      'manual', 'file://legacy-v25.csv', 0, ?, 'source-v26', ?,
+                      'hash-v26', NULL)
+            """,
+            ("2026-08-05T00:00:00+00:00", "2026-08-05T00:00:00+00:00"),
+        )
+
+    db.initialize()
+    db.initialize()
+
+    with db.connect() as conn:
+        columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(competitor_observations)")
+        }
+        legacy = conn.execute(
+            """
+            SELECT rating_value, rating_scale, sales_rank, rank_scope
+            FROM competitor_observations WHERE id='observation-v25'
+            """
+        ).fetchone()
+        migration_counts = dict(
+            conn.execute(
+                "SELECT version, COUNT(*) FROM schema_migrations "
+                "WHERE version = 26 GROUP BY version"
+            ).fetchall()
+        )
+
+    assert {"rating_value", "rating_scale", "sales_rank", "rank_scope"} <= columns
+    assert dict(legacy) == {
+        "rating_value": None,
+        "rating_scale": None,
+        "sales_rank": None,
+        "rank_scope": None,
+    }
+    assert migration_counts.get(26) == 1
+
+
+def test_v33_unique_index_covers_null_tenant(tmp_path) -> None:
+    """终审 P1-2（改号 v33，占号裁定：v31 归 PR #11、v32 归 F-322）：
+    COALESCE 唯一索引必须对 NULL 租户（全局行）也生效。
+
+    SQLite 普通唯一索引 NULL 互异——同 key 两个 NULL 租户 active 行不被拦截。
+    表达式索引 COALESCE(tenant_id,'') 修复后：第二个 NULL 租户 active 行必须被拦。
+    负责人裁定：不断言全局 schema_version()==33，只断言本迁移成员与索引存在。
+    """
+    import sqlite3
+    from ecommerce_agent.database import Database
+
+    db = Database(tmp_path / "nulltenant.sqlite3")
+    db.initialize()
+    # 裁定项：本 PR 迁移号为 33
+    with db._write_lock, db.connect() as conn:
+        versions = {row[0] for row in conn.execute("SELECT version FROM schema_migrations")}
+    assert 33 in versions, "v33 迁移应已登记"
+    with db._write_lock, db.connect() as conn:
+        conn.execute("DROP INDEX idx_knowledge_key_unique")
+        conn.execute(
+            "DELETE FROM schema_migrations WHERE version=33"
+        )
+    with db._write_lock, db.connect() as conn:
+        db._apply_v33(conn)
+        # 插入第一个 NULL 租户 active 行（应成功）
+        insert_sql = (
+            """INSERT INTO knowledge(id, category, intent, question, answer, keywords,
+               search_text, embedding, risk_level, source, version, status,
+               effective_from, effective_to, approved_by, checksum, created_at,
+               tenant_id, knowledge_key, layer, store_id, sku_id, review_status,
+               record_version, updated_at)
+            VALUES (?, 'c','i','q','a','','',X'00','low','s',1,'active',
+               '2026-01-01',NULL,'b','c','2026-01-01',NULL,'kg-NULL-DUP','l',NULL,NULL,'approved',1,'2026-01-01')"""
+        )
+        conn.execute(insert_sql, ("dup-null-1",))
+        # 第二个同 key 的 NULL 租户 active 行——必须被 COALESCE 唯一索引拦截
+        try:
+            conn.execute(insert_sql, ("dup-null-2",))
+            assert False, "COALESCE 唯一索引应拦截同 key 第二个 NULL 租户 active 行"
+        except sqlite3.IntegrityError:
+            pass  # 预期拦截

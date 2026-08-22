@@ -7,8 +7,10 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from . import product_advisor
 from .database import Database, utc_now
 from .text_utils import redact_sensitive
+from .tokens import count_messages, truncate_history
 
 
 ContextStage = Literal["decision", "generation"]
@@ -162,6 +164,7 @@ class ContextBuilder:
         sops: list[dict[str, Any]],
         tool_catalog: list[dict[str, Any]],
         history: list[dict[str, Any]],
+        history_budget_tokens: int | None = None,
         tool_result: dict[str, Any] | None = None,
         parent_snapshot_id: str | None = None,
     ) -> ContextSnapshot:
@@ -169,7 +172,16 @@ class ContextBuilder:
         safe_documents = _safe_value(documents)
         safe_sops = _safe_value(sops)
         safe_tools = _safe_value(tool_catalog)
-        safe_history = _safe_value(history[-6:])
+        history_budget = (
+            count_messages(history)
+            if history_budget_tokens is None
+            else history_budget_tokens
+        )
+        recent_history, recent_history_meta = truncate_history(
+            history,
+            budget_tokens=history_budget,
+        )
+        safe_history = _safe_value(recent_history)
         safe_tool_result = _safe_value(tool_result or {})
         conflicts = self._conflicts(safe_context)
         if safe_context.get("authorized") is not True:
@@ -193,7 +205,15 @@ class ContextBuilder:
                 freshness="current",
                 source_version=self.CONTEXT_VERSION,
                 summary={"tenant_scoped": True, "history_messages": len(safe_history)},
-            )
+            ),
+            self._evidence(
+                "history_window",
+                f"history:{_digest({'session_id': session_id, 'history': safe_history})[:24]}",
+                authority="context_budget",
+                freshness="current",
+                source_version=self.CONTEXT_VERSION,
+                summary=recent_history_meta,
+            ),
         ]
         if safe_context:
             evidence.append(
@@ -241,6 +261,32 @@ class ContextBuilder:
                         "intent": item.get("intent"),
                         "risk_level": item.get("risk_level"),
                         "required_context": item.get("required_context", []),
+                    },
+                )
+            )
+        advisor = product_advisor.advise(
+            self.db,
+            tenant_id=tenant_id,
+            store_id=safe_context.get("store_id") or safe_context.get("shop_id"),
+            question=question,
+            history=safe_history,
+        )
+        safe_advisor = _safe_value(advisor)
+        for candidate in advisor["candidates"]:
+            evidence.append(
+                self._evidence(
+                    "catalog_item",
+                    str(candidate["evidence_id"]),
+                    authority="versioned_catalog_fact",
+                    freshness="active",
+                    source_version=candidate["version"],
+                    observed_at=str(candidate["source_updated_at"]),
+                    summary={
+                        "sku_id": candidate["sku_id"],
+                        "title": candidate["title"],
+                        "sale_price": candidate["sale_price"],
+                        "currency": candidate["currency"],
+                        "score": candidate["score"],
                     },
                 )
             )
@@ -300,6 +346,7 @@ class ContextBuilder:
             },
             "sop_evidence": safe_sops,
             "knowledge_evidence": safe_documents,
+            "product_advisor": safe_advisor,
             "available_tools": safe_tools,
             "output_constraints": {
                 "language": "zh-CN",
@@ -308,6 +355,7 @@ class ContextBuilder:
                 "conflict_policy": "handoff",
             },
             "recent_history": safe_history,
+            "recent_history_meta": recent_history_meta,
             "latest_tool_result": safe_tool_result,
         }
         payload = {
@@ -399,6 +447,41 @@ class ContextBuilder:
         if _digest(payload) != snapshot.checksum:
             raise RuntimeError("context snapshot checksum mismatch")
         return snapshot
+
+    def latest_subject(self, tenant_id: str, session_id: str) -> dict[str, Any]:
+        """Return the last tenant-scoped subject recorded for a session."""
+
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT id FROM context_snapshots "
+                "WHERE tenant_id=? AND session_id=? "
+                "ORDER BY created_at DESC, sequence DESC LIMIT 1",
+                (tenant_id, session_id),
+            ).fetchone()
+        if row is None:
+            return {}
+        try:
+            snapshot = self.get(tenant_id, row["id"])
+        except (RuntimeError, TypeError, ValueError):
+            return {}
+        if snapshot is None:
+            return {}
+        bundle = snapshot.bundle
+        subject = bundle.get("current_subject", {})
+        if not isinstance(subject, dict):
+            return {}
+        allowed = {
+            "product_name",
+            "sku_id",
+            "sku",
+            "order_id",
+            "order_status",
+            "logistics_status",
+            "carrier",
+            "tracking_last_event",
+            "shop_policy",
+        }
+        return {key: value for key, value in subject.items() if key in allowed}
 
     @staticmethod
     def _from_row(row: dict[str, Any]) -> ContextSnapshot:

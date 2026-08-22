@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -9,6 +10,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -22,12 +24,15 @@ from .auth import AuthenticationService, Principal
 from .admin import AdminConsoleService
 from .business import OperationsService
 from .channel_agent import ChannelAgentRuntime
+from .channel_sdk import ChannelAdapterRegistry
+from .channel_sdk.mockchat import MockChatChannelAdapter
+from .channel_sdk.taobao_adapter import TaobaoChannelAdapter
 from .config import Settings
 from .context_builder import ContextBuilder
 from .database import Database, SessionScopeError, utc_now
 from .disaster_recovery import DataDirectoryLock
 from .evaluation import EvaluationRunRequest, EvaluationService
-from .graph import build_graph
+from .graph import MODEL_UNAVAILABLE_HANDOFF_ANSWER, build_graph, verify_response
 from .handoff import HandoffService
 from .handoff_dispatch import HandoffDispatchService
 from .handoff_staffing import HandoffStaffingService
@@ -36,17 +41,33 @@ from .knowledge_seed import seed_records
 from .llm import ModelGateway
 from .maintenance import MaintenanceService
 from .policy import sanitize_context
+from .prompts import SYSTEM_PROMPT, build_messages
 from .rag import KnowledgeBase
 from .quality import QualityService
 from .releases import ReleaseReplayRequest, ReleaseService
+from .readonly_data import ReadonlyDataService, ReadonlyReportIngestionService
+from .readonly_readiness import ReadonlyDemoService, ReadonlyReadinessService
+from .product_identity import ProductIdentityService
 from .schemas import ChatResponse, SourceItem
-from .text_utils import redact_sensitive
+from .text_utils import normalize_text, redact_sensitive
 from .taobao import TaobaoIntegrationService
 from .sops import SopService
+from .tokens import count_tokens
 from .tools import ToolRegistry
+from .traffic_lab import TrafficAnalysisModelInterpreter
+from .warehouse_import import WarehouseImportService
+
+
+logger = logging.getLogger("ecommerce_agent.service")
+
+# 进程级缓存：同一进程内只导入一次知识资产（避免每次启动重复导入拖慢）
+# 数据库是新临时目录时仍需导入（key 用 db 路径区分）
+_kg_import_cache: dict[str, dict[str, int]] = {}
 
 
 class AgentService:
+    SESSION_IDLE_WORKER_POLL_SECONDS = 60.0
+
     def __init__(
         self,
         settings: Settings | None = None,
@@ -65,8 +86,18 @@ class AgentService:
             self.admin = AdminConsoleService(self.db, self.contexts)
             self.knowledge = KnowledgeBase(self.db)
             self.knowledge_management = KnowledgeManagementService(self.db, self.knowledge)
+            # P1-2 接入：店铺级长期记忆服务（此前仅有定义，生产零调用——A1 修复）。
+            # 延迟导入避免触发 knowledge_engine 包 __init__ → graph_api → service 循环导入。
+            from .knowledge_engine.memory_service import KnowledgeMemoryService
+
+            self.memory = KnowledgeMemoryService(self.knowledge)
             self.seeded_count = self.knowledge.seed_if_empty(seed_records())
+            # M3 知识库接入：启动时把 02_clean 资产层导入运行时表（幂等）。
+            # 深水区1修复：此前 knowledge_engine 是死代码，客服回答只用内置种子；
+            # 现在 kg-* 知识进入 RAG 检索，222 节点知识图谱真正服务客服。
+            self.kg_import_stats = self._import_knowledge_assets()
             self.model = ModelGateway(self.settings)
+            self.warehouse_importer = WarehouseImportService(self.db, self.model)
             self.handoff_staffing = HandoffStaffingService(self.db)
             self.handoffs = HandoffService(self.db, self.handoff_staffing)
             self.handoffs.ensure_default_queues(self.settings.bootstrap_tenant_id)
@@ -91,8 +122,24 @@ class AgentService:
             )
             self.handoff_dispatch_recovery = self.handoff_dispatch.ensure_pending_jobs()
             self.tools = tool_registry or ToolRegistry()
-            self.operations = OperationsService(self.db)
+            traffic_analysis_interpreter = (
+                TrafficAnalysisModelInterpreter(self.model)
+                if self.settings.model_enabled
+                else None
+            )
+            self.operations = OperationsService(
+                self.db,
+                traffic_analysis_interpreter=traffic_analysis_interpreter,
+            )
             self.operations.register_agent_tools(self.tools)
+            self.readonly_data = ReadonlyDataService(self.db)
+            self.readonly_ingestion = ReadonlyReportIngestionService(self.db)
+            self.product_identity = ProductIdentityService(self.db)
+            self.readonly_readiness = ReadonlyReadinessService(self.db)
+            self.readonly_demo = ReadonlyDemoService(self.db)
+            if self.settings.model_enabled:
+                # 文案与报告解读可走真实模型；模型异常时服务内部自动降级到模板。
+                self.operations.ops_assistant.attach_model(self.model)
             self._competitive_worker_thread: threading.Thread | None = None
             self._competitive_worker_stop = threading.Event()
             self._competitive_worker_lock = threading.Lock()
@@ -116,6 +163,21 @@ class AgentService:
             self._handoff_dispatch_worker_assigned = 0
             self._handoff_dispatch_worker_waiting = 0
             self._handoff_dispatch_worker_failed = 0
+            self._session_idle_worker_thread: threading.Thread | None = None
+            self._session_idle_worker_stop = threading.Event()
+            self._session_idle_worker_lock = threading.Lock()
+            self._session_idle_worker_last_error: str | None = None
+            self._session_idle_worker_last_run_at: str | None = None
+            self._session_idle_worker_cycles = 0
+            self._session_idle_worker_closed = 0
+            # 知识库自维护 worker（A3：梦循环 + 每日评测接入服务生命周期）
+            self._knowledge_worker_thread: threading.Thread | None = None
+            self._knowledge_worker_stop = threading.Event()
+            self._knowledge_worker_lock = threading.Lock()
+            self._knowledge_worker_last_error: str | None = None
+            self._knowledge_worker_last_run_at: str | None = None
+            self._knowledge_worker_cycles = 0
+            self._knowledge_worker_last_report: dict[str, Any] = {}
             self.sops = SopService(self.db, self.tools)
             self.seeded_sops = self.sops.seed_defaults(self.settings.bootstrap_tenant_id)
             self.sop_recovery = self.sops.recover_interrupted_runs()
@@ -125,6 +187,14 @@ class AgentService:
             self.evaluation_recovery = self.evaluations.recover_interrupted_runs()
             self.maintenance = MaintenanceService(self.db, self.settings)
             self.taobao = TaobaoIntegrationService(self.db, self.settings)
+            self.channel_adapters = ChannelAdapterRegistry()
+            self.channel_adapters.register(
+                TaobaoChannelAdapter(self.taobao, self.settings)
+            )
+            self.mockchat: MockChatChannelAdapter | None = None
+            if self.settings.mockchat_enabled:
+                self.mockchat = MockChatChannelAdapter(self.db, self.settings)
+                self.channel_adapters.register(self.mockchat)
 
             self._checkpoint_connection = sqlite3.connect(
                 self.settings.checkpoint_db_path,
@@ -140,6 +210,7 @@ class AgentService:
                 tools=self.tools,
                 sops=self.sops,
                 contexts=self.contexts,
+                memory=self.memory,
             )
             self.graph = builder.compile(checkpointer=self.checkpointer)
             self.channel_agents = ChannelAgentRuntime(
@@ -147,7 +218,7 @@ class AgentService:
                 self.settings,
                 self.releases,
                 self.handoffs,
-                self.taobao,
+                self.channel_adapters,
                 self.chat,
             )
             self.taobao.set_delivery_observer(self.channel_agents.observe_delivery)
@@ -283,6 +354,193 @@ class AgentService:
                 raise RuntimeError("idempotent agent invocation did not reach a durable result")
             return self._invocation_response(dict(saved_invocation))
 
+        return self._response_from_state(state, session_id)
+
+    def chat_stream(
+        self,
+        principal: Principal,
+        session_id: str,
+        message: str,
+        context: dict[str, Any] | None = None,
+        *,
+        idempotency_key: str | None,
+        source_type: str = "api",
+        source_reference: str | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        internal_session_id = self.db.resolve_session(
+            tenant_id=principal.tenant_id,
+            client_id=principal.client_id,
+            external_session_id=session_id,
+            subject_hash=principal.subject_hash,
+            source_type=source_type,
+            source_reference=source_reference,
+        )
+        safe_message, input_redacted = redact_sensitive(message)
+        untrusted_context = dict(context or {})
+        untrusted_context.pop("authorized", None)
+        trusted_context = sanitize_context(untrusted_context)
+        if principal.can_supply_order_context:
+            trusted_context["authorized"] = True
+        else:
+            for field in (
+                "order_id",
+                "order_status",
+                "logistics_status",
+                "carrier",
+                "tracking_last_event",
+            ):
+                trusted_context.pop(field, None)
+
+        invocation: dict[str, Any] | None = None
+        if idempotency_key is not None:
+            invocation = self._prepare_invocation(
+                principal=principal,
+                internal_session_id=internal_session_id,
+                idempotency_key=idempotency_key,
+                safe_message=safe_message,
+                trusted_context=trusted_context,
+                execution_mode="live",
+            )
+            if invocation["status"] == "completed":
+                response = self._invocation_response(invocation)
+                yield {
+                    "event": "meta",
+                    "session_id": response.session_id,
+                    "message_id": response.message_id,
+                    "trace_id": response.trace_id,
+                }
+                yield {
+                    "event": "delta",
+                    "text": response.answer,
+                    "replay": True,
+                }
+                yield {"event": "result", "response": response.model_dump()}
+                return
+
+        config = {"configurable": {"thread_id": internal_session_id}}
+        started = time.perf_counter()
+        state = self.graph.invoke(
+            {
+                "session_id": internal_session_id,
+                "external_session_id": session_id,
+                "tenant_id": principal.tenant_id,
+                "client_id": principal.client_id,
+                "execution_mode": "live",
+                "invocation_id": invocation["id"] if invocation else None,
+                "trace_id": invocation["trace_id"] if invocation else None,
+                "message_id": invocation["assistant_message_id"] if invocation else None,
+                "user_message_id": invocation["user_message_id"] if invocation else None,
+                "user_input": safe_message,
+                "input_redacted": input_redacted,
+                "context": trusted_context,
+            },
+            config=config,
+            interrupt_before=["generate"],
+        )
+        yield {
+            "event": "meta",
+            "session_id": session_id,
+            "message_id": state["message_id"],
+            "trace_id": state["trace_id"],
+        }
+
+        if "generate" in self.graph.get_state(config).next:
+            deltas, model_fallback, trace_step = self._generation_deltas(state)
+            parts: list[str] = []
+            for delta in deltas:
+                parts.append(delta)
+                yield {"event": "delta", "text": delta}
+            draft = "".join(parts).strip()
+            generation_state = {
+                **state,
+                "draft": draft,
+                "model_fallback": model_fallback,
+                "model_retry_advised": False,
+                "trace": [*state["trace"], trace_step],
+            }
+            verified = verify_response(generation_state)
+            self.graph.update_state(
+                config,
+                {
+                    "draft": draft,
+                    "model_fallback": model_fallback,
+                    "model_retry_advised": False,
+                    "trace": generation_state["trace"],
+                    **verified,
+                },
+                as_node="verify",
+            )
+            state = self.graph.invoke(None, config=config)
+
+        duration_ms = (time.perf_counter() - started) * 1000
+        self.db.record_metric(
+            trace_id=state["trace_id"],
+            tenant_id=principal.tenant_id,
+            session_id=internal_session_id,
+            intent=state["intent"],
+            route_reason=state["route_reason"],
+            success=True,
+            model_fallback=state["model_fallback"],
+            requires_human=state["requires_human"],
+            duration_ms=duration_ms,
+        )
+        response = self._response_from_state(state, session_id)
+        yield {"event": "result", "response": response.model_dump()}
+
+    def _generation_deltas(
+        self,
+        state: dict[str, Any],
+    ) -> tuple[Iterator[str], bool, str]:
+        verified_result = (
+            state.get("tool_result")
+            if state.get("tool_result", {}).get("postcondition_met")
+            else None
+        )
+        if not state.get("retrieved") and not verified_result:
+            return (
+                iter((MODEL_UNAVAILABLE_HANDOFF_ANSWER,)),
+                True,
+                "generate:no_evidence",
+            )
+
+        top_document = state["retrieved"][0] if state.get("retrieved") else None
+        if (
+            top_document
+            and state["decision"].get("reason") == "approved_knowledge_reuse"
+            and self.settings.rag_direct_approved_answer
+            and top_document["source"].startswith("evolution:")
+            # 精确匹配才复用（对齐 graph deliberate 同逻辑）
+            and normalize_text(top_document["question"])
+            == normalize_text(state["normalized_input"])
+        ):
+            return iter((top_document["answer"],)), False, "generate:approved_knowledge"
+
+        total = int(
+            self.settings.model_context_limit_tokens
+            * self.settings.context_budget_ratio
+        )
+        available = max(
+            0,
+            total
+            - count_tokens(SYSTEM_PROMPT)
+            - count_tokens(state["normalized_input"]),
+        )
+        messages = build_messages(
+            question=state["normalized_input"],
+            documents=state["retrieved"],
+            context=state["context_bundle"],
+            history=state["context_bundle"].get("recent_history", []),
+            verified_tool_result=verified_result,
+            knowledge_budget_tokens=available * 6 // 10,
+            prompt_variant=(state.get("intent_routing") or {}).get("prompt_variant"),
+        )
+        return self.model.stream_generate(messages), False, "generate:stream"
+
+    @staticmethod
+    def _response_from_state(
+        state: dict[str, Any],
+        session_id: str,
+    ) -> ChatResponse:
         sources = [
             SourceItem(
                 id=document["id"],
@@ -386,7 +644,8 @@ class AgentService:
                     or row["request_hash"] != request_hash
                 ):
                     raise SessionScopeError(
-                        "agent idempotency key is already bound to another request"
+                        "agent idempotency key is already bound to another request",
+                        code="idempotency_key_conflict",
                     )
                 if row["status"] == "running":
                     conn.execute(
@@ -561,6 +820,114 @@ class AgentService:
             finally:
                 evaluation_service.close()
 
+    def _import_knowledge_assets(self) -> dict[str, int]:
+        """把 02_clean 资产层知识导入运行时表（M3 接入，幂等）。
+
+        资产层缺失/损坏时降级（日志警告，不阻塞启动）。
+        进程级缓存：同一 db 路径只导一次（测试/多实例不重复导入）。
+        KG_IMPORT_ENABLED=false 时跳过（测试提速用）。
+        """
+        if not self.settings.kg_import_enabled:
+            return {"imported": 0, "updated": 0, "update_failed": 0, "skipped_entity": 0,
+                    "skipped_existing": 0, "skipped_foreign": 0, "seller_default_store_count": 0}
+        cache_key = str(self.settings.app_db_path)
+        cached = _kg_import_cache.get(cache_key)
+        if cached is not None:
+            self.kg_import_cached = True
+            return cached
+        from .knowledge_engine.loader import load_clean_dir
+        from .knowledge_engine.runtime_bridge import import_to_runtime
+
+        clean_dir = (
+            Path(__file__).resolve().parents[2]
+            / "knowledge_graph_output"
+            / "02_clean"
+        )
+        if not clean_dir.is_dir():
+            logger.warning("knowledge assets missing: %s (skip kg-* import)", clean_dir)
+            stats = {"imported": 0, "updated": 0, "update_failed": 0, "skipped_entity": 0,
+                     "skipped_existing": 0, "skipped_foreign": 0, "seller_default_store_count": 0}
+            _kg_import_cache[cache_key] = stats
+            return stats
+        try:
+            # ⑥ 存量库惰性重租户化：早期版本把所有 kg-* 资产挂在 bootstrap 租户下。
+            # 多租户修复后（P2-1+⑤）general/无店铺资产应为 NULL 全局行——这里做一次性
+            # 幂等迁移：bootstrap 挂载的全局层资产行改 NULL，冲突行（同键已有 NULL
+            # active）置 retired 防撞 v33 唯一索引。有店铺 seller 行保持租户不变。
+            self._retrofit_global_asset_tenants()
+            items = load_clean_dir(clean_dir)
+            stats = import_to_runtime(
+                items,
+                self.knowledge,
+                tenant_id=self.settings.bootstrap_tenant_id,
+                default_store_id=self.settings.bootstrap_tenant_id,
+                # 多租户（P1-2）：appliance 自身是全局知识的唯一写入口，
+                # 允许热更新全局行；租户端点（import-assets API）不传此旗标
+                allow_global_update=True,
+            )
+            logger.info(
+                "knowledge assets imported: imported=%d skipped_entity=%d skipped_existing=%d seller_default_store=%d",
+                stats["imported"],
+                stats["skipped_entity"],
+                stats["skipped_existing"],
+                stats["seller_default_store_count"],
+            )
+            _kg_import_cache[cache_key] = stats
+            return stats
+        except Exception as exc:
+            logger.warning("knowledge assets import failed (non-fatal): %s", exc)
+            stats = {"imported": 0, "updated": 0, "update_failed": 0, "skipped_entity": 0,
+                     "skipped_existing": 0, "skipped_foreign": 0, "seller_default_store_count": 0}
+            _kg_import_cache[cache_key] = stats
+            return stats
+
+    def _retrofit_global_asset_tenants(self) -> None:
+        """⑥ 存量库惰性重租户化（一次性幂等迁移）。
+
+        早期版本把 02_clean 资产全部挂 bootstrap 租户；多租户修复（P2-1+⑤）
+        后全局层资产（layer IN platform/industry，及无店铺 seller）应为
+        tenant_id NULL。本迁移把 bootstrap 挂载的全局层 kg-* 行改 NULL；
+        同键已有 NULL active 行时置 retired（防撞 v33 唯一索引）。
+        有店铺 seller 行不动。迁移失败不阻塞启动（下次启动重试）。
+        """
+        try:
+            with self.db._write_lock, self.db.connect() as conn:
+                # 冲突防护：同键已有 NULL active 行的 bootstrap 行 → 置 retired
+                conn.execute(
+                    """
+                    UPDATE knowledge SET status='retired', record_version=record_version+1,
+                        updated_at=?
+                    WHERE tenant_id=? AND id LIKE 'kg-%' AND status='active'
+                      AND layer IN ('platform', 'industry', 'store')
+                      AND store_id IS NULL
+                      AND EXISTS (
+                          SELECT 1 FROM knowledge g
+                          WHERE g.tenant_id IS NULL AND g.knowledge_key=knowledge.knowledge_key
+                            AND g.status='active'
+                      )
+                    """,
+                    (utc_now(), self.settings.bootstrap_tenant_id),
+                )
+                # 无冲突的全局层行 → 改 NULL（全局可见）
+                cursor = conn.execute(
+                    """
+                    UPDATE knowledge SET tenant_id=NULL, record_version=record_version+1,
+                        updated_at=?
+                    WHERE tenant_id=? AND id LIKE 'kg-%' AND status='active'
+                      AND layer IN ('platform', 'industry', 'store')
+                      AND store_id IS NULL
+                    """,
+                    (utc_now(), self.settings.bootstrap_tenant_id),
+                )
+                if cursor.rowcount:
+                    logger.info(
+                        "retrofit: %d 条 bootstrap 挂载的全局资产行已重租户化为 NULL（多租户修复）",
+                        cursor.rowcount,
+                    )
+        except Exception:
+            # 迁移失败不阻塞启动（下次启动幂等重试）
+            logger.exception("retrofit global asset tenants failed (non-fatal)")
+
     def health(self) -> dict[str, Any]:
         model_ok, model_detail = self.model.health()
         knowledge_count = self.knowledge.count_active()
@@ -602,7 +969,9 @@ class AgentService:
             "registered_tools": len(self.tools),
             "business_modules": self.operations.modules(),
             "competitive_monitoring": self.competitive_monitor_worker_status(),
+            "session_idle": self.session_idle_worker_status(),
             "handoff_sla": self.handoff_sla_worker_status(),
+            "knowledge_worker": self.knowledge_worker_status(),
             "handoff_dispatch": {
                 **self.handoff_dispatch.summary(
                     tenant_id=self.settings.bootstrap_tenant_id
@@ -656,6 +1025,7 @@ class AgentService:
                 not self.settings.competitive_monitor_worker_enabled
                 or self.competitive_monitor_worker_status()["running"]
             ),
+            "session_idle_worker": self.session_idle_worker_status()["running"],
             "handoff_sla_worker": (
                 not self.settings.handoff_sla_worker_enabled
                 or self.handoff_sla_worker_status()["running"]
@@ -693,8 +1063,160 @@ class AgentService:
         self.taobao.start_outbox_worker()
         self.channel_agents.start_worker()
         self.start_competitive_monitor_worker()
+        self.start_session_idle_worker()
         self.start_handoff_sla_worker()
         self.start_handoff_dispatch_worker()
+        self.start_knowledge_worker()
+
+    # ---------- 知识库自维护 worker（A3：梦循环 + 每日评测） ----------
+
+    KNOWLEDGE_WORKER_POLL_SECONDS = 3600.0  # 每小时检查一次调度窗口
+    KNOWLEDGE_DREAM_INTERVAL_SECONDS = 86400.0  # 梦循环每天一次
+    KNOWLEDGE_EVAL_INTERVAL_SECONDS = 86400.0  # 检索评测每天一次
+
+    def start_knowledge_worker(self) -> None:
+        if not self.settings.kg_dream_worker_enabled:
+            return
+        with self._knowledge_worker_lock:
+            if (
+                self._knowledge_worker_thread is not None
+                and self._knowledge_worker_thread.is_alive()
+            ):
+                return
+            self._knowledge_worker_stop.clear()
+            self._knowledge_worker_thread = threading.Thread(
+                target=self._knowledge_worker_loop,
+                name="knowledge-worker",
+                daemon=True,
+            )
+            self._knowledge_worker_thread.start()
+
+    def stop_knowledge_worker(self) -> None:
+        with self._knowledge_worker_lock:
+            thread = self._knowledge_worker_thread
+            self._knowledge_worker_stop.set()
+        if thread is not None:
+            thread.join(timeout=5)
+        with self._knowledge_worker_lock:
+            if thread is None or not thread.is_alive():
+                self._knowledge_worker_thread = None
+
+    def knowledge_worker_status(self) -> dict[str, Any]:
+        thread = self._knowledge_worker_thread
+        return {
+            "enabled": self.settings.kg_dream_worker_enabled,
+            "running": bool(thread and thread.is_alive()),
+            "poll_seconds": self.KNOWLEDGE_WORKER_POLL_SECONDS,
+            "dream_interval_seconds": self.KNOWLEDGE_DREAM_INTERVAL_SECONDS,
+            "eval_interval_seconds": self.KNOWLEDGE_EVAL_INTERVAL_SECONDS,
+            "cycles": self._knowledge_worker_cycles,
+            "last_run_at": self._knowledge_worker_last_run_at,
+            "last_error": self._knowledge_worker_last_error,
+            "last_report": self._knowledge_worker_last_report,
+        }
+
+    def _knowledge_worker_loop(self) -> None:
+        while not self._knowledge_worker_stop.is_set():
+            try:
+                self._run_knowledge_cycle()
+                self._knowledge_worker_cycles += 1
+                self._knowledge_worker_last_run_at = utc_now()
+                self._knowledge_worker_last_error = None
+            except Exception as exc:
+                self._knowledge_worker_last_error = (
+                    f"{type(exc).__name__}: {str(exc)[:300]}"
+                )
+                self.db.audit(
+                    "knowledge.worker_failed",
+                    "knowledge-worker",
+                    "scheduler",
+                    {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+                    self.settings.bootstrap_tenant_id,
+                )
+            self._knowledge_worker_stop.wait(self.KNOWLEDGE_WORKER_POLL_SECONDS)
+
+    def _run_knowledge_cycle(self) -> dict[str, Any]:
+        """一次知识库维护周期：梦循环（合并结论落库）+ 检索评测。
+
+        失败不抛错（单点失败不影响整个 worker 存活），通过返回值报告。
+        """
+        from .knowledge_engine.scheduler import run_dream_cycle_once, run_evaluation_once
+
+        report: dict[str, Any] = {}
+        try:
+            dream = run_dream_cycle_once(
+                persist=True,
+                knowledge_base=self.knowledge,
+            )
+            report["dream_cycle"] = dream
+        except Exception as exc:
+            report["dream_cycle"] = {"error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        try:
+            report["retrieval_eval"] = run_evaluation_once()
+        except Exception as exc:
+            report["retrieval_eval"] = {"error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        self._knowledge_worker_last_report = report
+        return report
+
+    def start_session_idle_worker(self) -> None:
+        with self._session_idle_worker_lock:
+            if (
+                self._session_idle_worker_thread is not None
+                and self._session_idle_worker_thread.is_alive()
+            ):
+                return
+            self._session_idle_worker_stop.clear()
+            self._session_idle_worker_thread = threading.Thread(
+                target=self._session_idle_worker_loop,
+                name="session-idle-worker",
+                daemon=True,
+            )
+            self._session_idle_worker_thread.start()
+
+    def stop_session_idle_worker(self) -> None:
+        with self._session_idle_worker_lock:
+            thread = self._session_idle_worker_thread
+            self._session_idle_worker_stop.set()
+        if thread is not None:
+            thread.join(timeout=5)
+        with self._session_idle_worker_lock:
+            if thread is None or not thread.is_alive():
+                self._session_idle_worker_thread = None
+
+    def session_idle_worker_status(self) -> dict[str, Any]:
+        thread = self._session_idle_worker_thread
+        return {
+            "running": bool(thread and thread.is_alive()),
+            "poll_seconds": self.SESSION_IDLE_WORKER_POLL_SECONDS,
+            "timeout_minutes": self.settings.session_idle_timeout_minutes,
+            "cycles": self._session_idle_worker_cycles,
+            "closed": self._session_idle_worker_closed,
+            "last_run_at": self._session_idle_worker_last_run_at,
+            "last_error": self._session_idle_worker_last_error,
+        }
+
+    def _session_idle_worker_loop(self) -> None:
+        while not self._session_idle_worker_stop.is_set():
+            try:
+                report = self.maintenance.close_idle_sessions()
+                self._session_idle_worker_cycles += 1
+                self._session_idle_worker_closed += int(report["closed"])
+                self._session_idle_worker_last_run_at = str(report["run_at"])
+                self._session_idle_worker_last_error = None
+            except Exception as exc:
+                self._session_idle_worker_last_error = (
+                    f"{type(exc).__name__}: {str(exc)[:300]}"
+                )
+                self.db.audit(
+                    "session.idle_worker_failed",
+                    "session-idle-worker",
+                    "scheduler",
+                    {"error_type": type(exc).__name__},
+                    self.settings.bootstrap_tenant_id,
+                )
+            self._session_idle_worker_stop.wait(
+                self.SESSION_IDLE_WORKER_POLL_SECONDS
+            )
 
     def start_competitive_monitor_worker(self) -> None:
         if not self.settings.competitive_monitor_worker_enabled:
@@ -917,6 +1439,7 @@ class AgentService:
         try:
             self.stop_handoff_dispatch_worker()
             self.stop_handoff_sla_worker()
+            self.stop_session_idle_worker()
             self.stop_competitive_monitor_worker()
             self.channel_agents.close()
             self.taobao.close()

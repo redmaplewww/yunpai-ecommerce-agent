@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..database import Database, utc_now
+from ..database import Database, session_scope_condition, utc_now
 from .source_versioning import canonical_source_time, decide_write, payload_digest
 
 
@@ -20,6 +20,17 @@ LogisticsStatus = Literal["pending", "collected", "in_transit", "delivered", "ex
 AfterSaleStatus = Literal[
     "requested", "reviewing", "approved", "rejected", "returning", "completed", "canceled"
 ]
+AfterSaleCaseType = Literal[
+    "refund", "return_refund", "exchange", "repair", "complaint"
+]
+
+CUSTOMER_SERVICE_STATUS = {
+    "proposed": ("waiting", "等待客服"),
+    "accepted": ("assigned", "客服已接单"),
+    "working": ("processing", "客服处理中"),
+    "input_required": ("waiting_input", "等待客户补充"),
+    "review": ("processing", "客服处理中"),
+}
 
 
 class OrderLineInput(BaseModel):
@@ -52,7 +63,7 @@ class AfterSaleCaseInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     case_id: str = Field(min_length=1, max_length=128)
-    case_type: Literal["refund", "return_refund", "exchange", "repair", "complaint"]
+    case_type: AfterSaleCaseType
     status: AfterSaleStatus
     requested_amount: Decimal = Field(default=Decimal("0"), ge=0)
     approved_amount: Decimal = Field(default=Decimal("0"), ge=0)
@@ -235,6 +246,165 @@ class OrderService:
             ],
         )
 
+    def merge_logistics_snapshot(
+        self,
+        tenant_id: str,
+        *,
+        connector_id: str,
+        store_id: str,
+        order_id: str,
+        logistics: LogisticsSnapshotInput,
+        source_updated_at: datetime,
+        source_id: str | None,
+    ) -> dict[str, Any]:
+        current = self._current_order(
+            tenant_id,
+            connector_id=connector_id,
+            store_id=store_id,
+            order_id=order_id,
+        )
+        return self.upsert(
+            tenant_id,
+            self._merged_order_value(
+                current,
+                logistics=logistics,
+                after_sales=[
+                    AfterSaleCaseInput.model_validate(item)
+                    for item in current["after_sales"]
+                ],
+                source_updated_at=source_updated_at,
+                source_id=source_id,
+            ),
+        )
+
+    def merge_order_lines_snapshot(
+        self,
+        tenant_id: str,
+        value: OrderUpsert,
+    ) -> dict[str, Any]:
+        """Update order/line facts without erasing separately sourced child facts."""
+
+        if value.logistics is not None or value.after_sales:
+            raise ValueError("order_lines_snapshot_contains_child_facts")
+        try:
+            current = self._current_order(
+                tenant_id,
+                connector_id=value.connector_id,
+                store_id=value.store_id,
+                order_id=value.order_id,
+            )
+        except ValueError as exc:
+            if str(exc) != "order_not_found":
+                raise
+            return self.upsert(tenant_id, value)
+        logistics = (
+            LogisticsSnapshotInput.model_validate(current["logistics"])
+            if current["logistics"] is not None
+            else None
+        )
+        after_sales = [
+            AfterSaleCaseInput.model_validate(item)
+            for item in current["after_sales"]
+        ]
+        return self.upsert(
+            tenant_id,
+            value.model_copy(
+                update={
+                    "logistics": logistics,
+                    "after_sales": after_sales,
+                }
+            ),
+        )
+
+    def merge_after_sale_cases(
+        self,
+        tenant_id: str,
+        *,
+        connector_id: str,
+        store_id: str,
+        order_id: str,
+        cases: list[AfterSaleCaseInput],
+        source_updated_at: datetime,
+        source_id: str | None,
+    ) -> dict[str, Any]:
+        current = self._current_order(
+            tenant_id,
+            connector_id=connector_id,
+            store_id=store_id,
+            order_id=order_id,
+        )
+        by_case_id = {
+            item.case_id: item
+            for item in (
+                AfterSaleCaseInput.model_validate(value)
+                for value in current["after_sales"]
+            )
+        }
+        for case in cases:
+            by_case_id[case.case_id] = case
+        logistics = (
+            LogisticsSnapshotInput.model_validate(current["logistics"])
+            if current["logistics"] is not None
+            else None
+        )
+        return self.upsert(
+            tenant_id,
+            self._merged_order_value(
+                current,
+                logistics=logistics,
+                after_sales=[by_case_id[key] for key in sorted(by_case_id)],
+                source_updated_at=source_updated_at,
+                source_id=source_id,
+            ),
+        )
+
+    def _current_order(
+        self,
+        tenant_id: str,
+        *,
+        connector_id: str,
+        store_id: str,
+        order_id: str,
+    ) -> dict[str, Any]:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id FROM commerce_orders
+                WHERE tenant_id=? AND connector_id=? AND store_id=?
+                  AND external_order_id=?
+                """,
+                (tenant_id, connector_id, store_id, order_id),
+            ).fetchone()
+        if row is None:
+            raise ValueError("order_not_found")
+        return self._row_by_internal_id(tenant_id, str(row["id"]))
+
+    @staticmethod
+    def _merged_order_value(
+        current: dict[str, Any],
+        *,
+        logistics: LogisticsSnapshotInput | None,
+        after_sales: list[AfterSaleCaseInput],
+        source_updated_at: datetime,
+        source_id: str | None,
+    ) -> OrderUpsert:
+        return OrderUpsert(
+            connector_id=current["connector_id"],
+            store_id=current["store_id"],
+            order_id=current["order_id"],
+            order_status=current["order_status"],
+            payment_status=current["payment_status"],
+            currency=current["currency"],
+            total_amount=current["total_amount"],
+            placed_at=current["placed_at"],
+            buyer_ref_hash=current["buyer_ref_hash"],
+            lines=[OrderLineInput.model_validate(item) for item in current["lines"]],
+            logistics=logistics,
+            after_sales=after_sales,
+            source_updated_at=source_updated_at,
+            source_id=source_id,
+        )
+
     def list_orders(
         self,
         tenant_id: str,
@@ -243,6 +413,7 @@ class OrderService:
         order_id: str | None = None,
         order_status: OrderStatus | None = None,
         limit: int = 100,
+        service_scope: str | None = None,
     ) -> list[dict[str, Any]]:
         conditions = ["tenant_id=?"]
         params: list[Any] = [tenant_id]
@@ -265,7 +436,73 @@ class OrderService:
                 """,
                 tuple(params),
             ).fetchall()
-        return [self._row_by_internal_id(tenant_id, str(row["id"])) for row in rows]
+        views = [self._row_by_internal_id(tenant_id, str(row["id"])) for row in rows]
+        if service_scope is None:
+            return views
+        service_by_order = self._customer_service_by_order(
+            tenant_id,
+            {(item["store_id"], item["order_id"]) for item in views},
+            service_scope,
+        )
+        for item in views:
+            item["customer_service"] = service_by_order.get(
+                (item["store_id"], item["order_id"])
+            )
+        return views
+
+    def _customer_service_by_order(
+        self,
+        tenant_id: str,
+        order_keys: set[tuple[str, str]],
+        scope: str,
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        scope_condition = session_scope_condition(scope)
+        if not order_keys:
+            return {}
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT h.status, h.payload_json, h.started_at, h.updated_at,
+                       s.source_type, q.queue_key
+                FROM handoff_tasks h
+                JOIN sessions s ON s.id=h.session_id
+                JOIN handoff_queues q ON q.id=h.queue_id
+                WHERE h.tenant_id=?
+                  AND h.status IN ('proposed','accepted','working','input_required','review')
+                  AND {scope_condition}
+                ORDER BY h.updated_at DESC, h.id DESC
+                """,
+                (tenant_id,),
+            ).fetchall()
+        result: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            try:
+                payload = json.loads(str(row["payload_json"]))
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            context = payload.get("business_context")
+            if not isinstance(context, dict):
+                continue
+            order_id = context.get("order_id")
+            store_id = context.get("store_id")
+            if not isinstance(order_id, str) or not isinstance(store_id, str):
+                continue
+            key = (store_id, order_id)
+            if key not in order_keys or key in result:
+                continue
+            status, label = CUSTOMER_SERVICE_STATUS[str(row["status"])]
+            result[key] = {
+                "status": status,
+                "label": label,
+                "task_status": row["status"],
+                "queue_key": row["queue_key"],
+                "source_type": row["source_type"],
+                "started_at": row["started_at"],
+                "updated_at": row["updated_at"],
+            }
+        return result
 
     def history(
         self, tenant_id: str, order_id: str, *, store_id: str | None = None
@@ -301,6 +538,63 @@ class OrderService:
             }
             for row in rows
         ]
+
+    def demand_source_orders(
+        self,
+        tenant_id: str,
+        *,
+        store_id: str,
+        start_at: datetime | None = None,
+        end_at: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return the current, versioned order facts for deterministic demand rebuilds.
+
+        ``end_at`` is exclusive.  Forecasting receives this public projection rather
+        than reading order tables directly, so its daily facts retain the order
+        version and source watermark needed for a later correction/backfill.
+        """
+        conditions = ["tenant_id=?", "store_id=?"]
+        params: list[Any] = [tenant_id, store_id]
+        if start_at is not None:
+            conditions.append("placed_at>=?")
+            params.append(canonical_source_time(start_at))
+        if end_at is not None:
+            conditions.append("placed_at<?")
+            params.append(canonical_source_time(end_at))
+        if start_at is not None and end_at is not None and end_at <= start_at:
+            raise ValueError("demand_source_window_invalid")
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id FROM commerce_orders
+                WHERE {' AND '.join(conditions)}
+                ORDER BY placed_at, id
+                """,
+                tuple(params),
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            order = self._row_by_internal_id(tenant_id, str(row["id"]))
+            result.append(
+                {
+                    key: order[key]
+                    for key in (
+                        "id",
+                        "store_id",
+                        "order_id",
+                        "order_status",
+                        "payment_status",
+                        "currency",
+                        "placed_at",
+                        "lines",
+                        "connector_id",
+                        "source_id",
+                        "source_updated_at",
+                        "version",
+                    )
+                }
+            )
+        return result
 
     def _row_by_internal_id(self, tenant_id: str, internal_id: str) -> dict[str, Any]:
         with self.db.connect() as conn:

@@ -1,6 +1,7 @@
 from .catalog import CatalogItemUpsert, CatalogService
 from .competitive import (
     CompetitiveAlertTransition,
+    CompetitiveCustomDimension,
     CompetitiveEntityMatchCreate,
     CompetitiveIntelligenceService,
     CompetitiveMatchTransition,
@@ -17,6 +18,12 @@ from .finance import (
     SettlementStatementUpsert,
 )
 from .inventory import InventoryBalanceUpsert, InventoryService
+from .warehouse import (
+    WarehouseMasterService,
+    WarehouseMasterUpsert,
+    WarehouseProductService,
+    WarehouseProductUpsert,
+)
 from .marketing import (
     ContentDraftUpsert,
     MarketingDiagnosisQuery,
@@ -24,14 +31,22 @@ from .marketing import (
     MarketingService,
 )
 from .metrics import MetricQuery, MetricsService
-from .orders import OrderService, OrderUpsert
-from .service import OperationsService
+from .ops_assistant import (
+    CopywritingRegenerateRequest,
+    CopywritingRequest,
+    OpsAssistantService,
+    OpsOperationRecordUpsert,
+    OpsReportQuery,
+)
+from .orders import AfterSaleCaseType, OrderService, OrderUpsert
 
 __all__ = [
     "CatalogItemUpsert",
     "CatalogService",
+    "AfterSaleCaseType",
     "CompetitiveIntelligenceService",
     "CompetitiveAlertTransition",
+    "CompetitiveCustomDimension",
     "CompetitiveEntityMatchCreate",
     "CompetitiveMatchTransition",
     "CompetitiveMonitorUpsert",
@@ -39,10 +54,16 @@ __all__ = [
     "CompetitiveSignalCreate",
     "CompetitorObservationCreate",
     "ContentDraftUpsert",
+    "CopywritingRegenerateRequest",
+    "CopywritingRequest",
     "FinanceReportQuery",
     "FinanceService",
     "InventoryBalanceUpsert",
     "InventoryService",
+    "WarehouseMasterService",
+    "WarehouseMasterUpsert",
+    "WarehouseProductService",
+    "WarehouseProductUpsert",
     "MetricQuery",
     "MetricsService",
     "MarketingDiagnosisQuery",
@@ -50,8 +71,19 @@ __all__ = [
     "MarketingService",
     "OperatingExpenseUpsert",
     "OperationsService",
+    "OpsAssistantService",
+    "OpsOperationRecordUpsert",
+    "OpsReportQuery",
     "OrderService",
     "OrderUpsert",
     "ReconciliationTaskTransition",
     "SettlementStatementUpsert",
 ]
+
+
+def __getattr__(name: str):
+    if name == "OperationsService":
+        from .service import OperationsService
+
+        return OperationsService
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

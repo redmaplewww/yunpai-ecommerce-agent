@@ -118,6 +118,7 @@ class KnowledgeBase:
         tenant_id: str | None = None,
         store_id: str | None = None,
         sku_id: str | None = None,
+        rollout_unit: str | None = None,
     ) -> list[RetrievedDocument]:
         query_terms = set(search_terms(query))
         query_vector = hash_embedding(query)
@@ -147,8 +148,9 @@ class KnowledgeBase:
             )
             rows = conn.execute(
                 f"""
-                SELECT id, category, intent, question, answer, keywords, search_text,
-                       embedding, source, version, layer, store_id, sku_id, tenant_id
+                SELECT id, knowledge_key, category, intent, question, answer, keywords,
+                       search_text, embedding, source, version, layer, store_id,
+                       sku_id, tenant_id
                 FROM knowledge
                 WHERE status='active' AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to > ?)
@@ -157,6 +159,13 @@ class KnowledgeBase:
                 """,
                 params,
             ).fetchall()
+        rows = self._apply_rollouts(
+            [dict(row) for row in rows],
+            tenant_id=tenant_id,
+            rollout_unit=rollout_unit,
+            scope_clauses=scope_clauses,
+            scope_params=scope_params,
+        )
 
         ranked: list[RetrievedDocument] = []
         for row in rows:
@@ -165,15 +174,21 @@ class KnowledgeBase:
                 continue
             ranked.append(
                 RetrievedDocument(
-                    id=row["id"], category=row["category"], intent=row["intent"],
+                    id=row["id"], knowledge_key=row["knowledge_key"],
+                    category=row["category"], intent=row["intent"],
                     question=row["question"], answer=row["answer"], source=row["source"],
                     version=row["version"], score=round(score, 4),
                     layer=row["layer"], store_id=row["store_id"], sku_id=row["sku_id"],
+                    tenant_id=row["tenant_id"],
                 )
             )
         ranked.sort(
             key=lambda item: (
                 item["score"],
+                # ① 多租户 tiebreak：本租户行优先于全局行（影子编辑生效的前提）。
+                # 此前本租户影子行与全局行同分同 store NULL 同 version 时排序
+                # 不稳定，seen_answers 去重还可能把影子答案丢掉。
+                int(item["tenant_id"] == tenant_id),
                 int(item["sku_id"] is not None),
                 int(item["store_id"] is not None),
                 item["version"],
@@ -192,6 +207,50 @@ class KnowledgeBase:
             if len(unique) >= top_k:
                 break
         return unique
+
+    def _apply_rollouts(
+        self,
+        rows: list[dict[str, Any]],
+        *,
+        tenant_id: str | None,
+        rollout_unit: str | None,
+        scope_clauses: list[str],
+        scope_params: list[Any],
+    ) -> list[dict[str, Any]]:
+        """Serve gray-release candidates to in-bucket units, baselines to the rest.
+
+        Without a rollout unit every caller stays on the approved baseline, so
+        evaluation and evolution paths never observe half-released knowledge.
+        """
+        if tenant_id is None or rollout_unit is None:
+            return rows
+        from .rollouts import active_rollouts, rollout_choice
+
+        chosen: dict[str, str] = {}
+        for rollout in active_rollouts(self.db, tenant_id, "knowledge"):
+            candidate_id = rollout_choice(rollout, rollout_unit)
+            if candidate_id is not None:
+                chosen[str(rollout["subject_key"])] = candidate_id
+        if not chosen:
+            return rows
+        placeholders = ",".join("?" for _ in chosen)
+        with self.db.connect() as conn:
+            candidates = conn.execute(
+                f"""
+                SELECT id, knowledge_key, category, intent, question, answer, keywords,
+                       search_text, embedding, source, version, layer, store_id,
+                       sku_id, tenant_id
+                FROM knowledge
+                WHERE status='candidate' AND tenant_id=? AND id IN ({placeholders})
+                  {' '.join(scope_clauses)}
+                """,
+                (tenant_id, *chosen.values(), *scope_params),
+            ).fetchall()
+        replaced = [
+            row for row in rows if str(row["knowledge_key"]) not in chosen
+        ]
+        replaced.extend(dict(row) for row in candidates)
+        return replaced
 
     def candidate_score(
         self,
@@ -237,10 +296,10 @@ class KnowledgeBase:
         return 0.55 * semantic + 0.45 * lexical + intent_bonus
 
     def next_version(self, intent: str, tenant_id: str | None = None) -> int:
+        # 多租户低项：版本命名空间按租户隔离——租户 evolution 的版本号
+        # 不受全局同 intent 行影响（此前 NULL 分支混入全局行导致跳号/撞号）
         tenant_clause = (
-            "tenant_id IS NULL"
-            if tenant_id is None
-            else "(tenant_id IS NULL OR tenant_id=?)"
+            "tenant_id IS NULL" if tenant_id is None else "tenant_id=?"
         )
         params: tuple[Any, ...] = (intent,) if tenant_id is None else (intent, tenant_id)
         with self.db.connect() as conn:
@@ -274,7 +333,10 @@ class KnowledgeBase:
         )
         with self.db._write_lock, self.db.connect() as conn:
             cursor = conn.execute(
-                f"UPDATE knowledge SET status='retired', effective_to=? "
+                # 多租户低项：retire 递增 record_version（乐观锁可见性，
+                # 对齐 knowledge_management 口径）
+                f"UPDATE knowledge SET status='retired', effective_to=?, "
+                f"record_version=record_version+1 "
                 f"WHERE id=? AND status='active' AND {tenant_clause}",
                 params,
             )

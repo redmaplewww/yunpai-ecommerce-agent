@@ -1,33 +1,52 @@
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Path as ApiPath,
+    Query,
+    Request,
+)
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import __version__
 from .auth import AdminPrincipal, AuthError, Principal
 from .admin_api import build_admin_router
 from .channel_agent import ChannelAgentError
+from .chat_sessions_api import build_chat_sessions_router
 from .config import Settings, is_loopback_host
 from .customer_test_api import build_customer_test_router
 from .database import SessionScopeError
 from .evolution import EvolutionError, EvolutionService
 from .evaluation_api import build_evaluation_router
+from .forecasting_api import build_forecasting_router
 from .handoff import HandoffError
 from .handoff_dispatch import DispatchError
 from .handoff_staffing import StaffingError
 from .governance_api import build_governance_router
+from .knowledge_engine.graph_api import build_graph_router
+from .knowledge_engine.wiki_api import build_wiki_router
+from .llm import ModelError, ModelUnavailableError
 from .operations_api import build_operations_router
+from .ops_assistant_api import build_ops_assistant_router
 from .outbox import OutboxReconcileRequest
 from .rate_limit import RateLimitError, SlidingWindowRateLimiter
 from .release_api import build_release_router
+from .readonly_data_api import build_readonly_data_router
 from .simulation_api import build_simulation_router
+from .traffic_lab_api import build_traffic_lab_router
 from .schemas import (
     CandidateView,
+    ChatMessageRequest,
     ChatRequest,
     ChatResponse,
     EvolutionDecision,
@@ -50,6 +69,7 @@ from .schemas import (
     HandoffPresenceSessionView,
     HandoffQueueUpsert,
     HandoffQueueView,
+    HandoffRecurringShiftCreate,
     HandoffReassignRequest,
     HandoffShiftCancelRequest,
     HandoffShiftCreate,
@@ -69,11 +89,16 @@ from .taobao import (
     TaobaoError,
     TaobaoRemoteError,
 )
+from .workspace_agent import WorkspaceAgent
+from .workspace_api import build_workspace_router
+from .warehouse_api import build_warehouse_router
+from .warehouse_import import WAREHOUSE_IMPORT_MAX_BYTES
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     service = AgentService(settings)
     evolution = EvolutionService(service.db, service.knowledge)
+    workspace_agent = WorkspaceAgent(service, evolution)
     limiter = SlidingWindowRateLimiter(service.settings.rate_limit_requests_per_minute)
 
     @asynccontextmanager
@@ -92,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.agent = service
     app.state.evolution = evolution
+    app.state.workspace_agent = workspace_agent
     app.state.rate_limiter = limiter
 
     architecture_page = Path(__file__).resolve().parents[2] / "docs" / "architecture-inspector.html"
@@ -99,7 +125,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def enforce_request_size(request: Request, call_next):
         content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > service.settings.max_request_body_bytes:
+        request_limit = service.settings.max_request_body_bytes
+        if request.url.path.startswith("/v1/warehouse/imports"):
+            request_limit = max(request_limit, WAREHOUSE_IMPORT_MAX_BYTES)
+        if content_length and int(content_length) > request_limit:
             return JSONResponse(status_code=413, content={"detail": "request body too large"})
         return await call_next(request)
 
@@ -164,12 +193,61 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) from exc
 
     app.include_router(build_operations_router(service, require_admin))
+    app.include_router(build_forecasting_router(service, require_admin))
+    app.include_router(build_traffic_lab_router(service, require_admin))
+    app.include_router(build_ops_assistant_router(service, require_admin))
     app.include_router(build_admin_router(service, require_admin))
     app.include_router(build_governance_router(service, require_admin))
     app.include_router(build_release_router(service, require_admin))
+    app.include_router(build_readonly_data_router(service, require_admin))
+    app.include_router(build_warehouse_router(service, require_admin))
     app.include_router(build_evaluation_router(service, require_admin))
     app.include_router(build_simulation_router(service, require_admin))
+    app.include_router(build_workspace_router(workspace_agent, require_admin))
     app.include_router(build_customer_test_router(service, require_local_customer_test))
+    app.include_router(build_chat_sessions_router(service, require_client))
+    # M3 知识库路由（graph/wiki）。顶部已 import（深水区6：启动即暴露导入错误）
+    app.include_router(build_graph_router(service, require_admin))
+    app.include_router(build_wiki_router(service, require_admin))
+
+    # 知识图谱可视化宿主页（iframe 嵌 knowledge_graph_output/knowledge_graph.html）
+    graph_view_page = (
+        Path(__file__).resolve().parents[2] / "docs" / "knowledge-graph-view.html"
+    )
+
+    @app.get("/knowledge-graph", include_in_schema=False)
+    def knowledge_graph_view(request: Request) -> FileResponse:
+        # 手动鉴权（静态页无路由依赖参数）：显式从请求头读取 admin 凭据
+        require_admin(
+            request,
+            request.headers.get("X-Admin-Id"),
+            request.headers.get("X-Admin-Key"),
+        )
+        if not graph_view_page.is_file():
+            raise HTTPException(status_code=404, detail="knowledge graph view is not built")
+        return FileResponse(graph_view_page, media_type="text/html; charset=utf-8")
+
+    # 知识图谱可视化本体（knowledge_graph.html，自包含 D3 力导向图）
+    knowledge_graph_page = (
+        Path(__file__).resolve().parents[2]
+        / "knowledge_graph_output"
+        / "knowledge_graph.html"
+    )
+
+    @app.get("/kg.html", include_in_schema=False)
+    def knowledge_graph_body(request: Request) -> FileResponse:
+        # 手动鉴权（静态页无路由依赖参数）：显式从请求头读取 admin 凭据
+        require_admin(
+            request,
+            request.headers.get("X-Admin-Id"),
+            request.headers.get("X-Admin-Key"),
+        )
+        if not knowledge_graph_page.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="knowledge graph is not exported; run export_graph.py first",
+            )
+        return FileResponse(knowledge_graph_page, media_type="text/html; charset=utf-8")
 
     @app.get("/health")
     def health() -> dict:
@@ -208,9 +286,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(pressure_report_data, media_type="application/json; charset=utf-8")
 
     admin_console_page = Path(__file__).resolve().parents[2] / "docs" / "admin-console.html"
+    workspace_page = Path(__file__).resolve().parents[2] / "docs" / "agent-workspace.html"
 
     @app.get("/admin", include_in_schema=False)
     def admin_console() -> FileResponse:
+        if not workspace_page.is_file():
+            raise HTTPException(status_code=404, detail="agent workspace is not built")
+        return FileResponse(workspace_page, media_type="text/html; charset=utf-8")
+
+    @app.get("/admin/advanced", include_in_schema=False)
+    def advanced_admin_console() -> FileResponse:
         if not admin_console_page.is_file():
             raise HTTPException(status_code=404, detail="admin console is not built")
         return FileResponse(admin_console_page, media_type="text/html; charset=utf-8")
@@ -223,6 +308,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not customer_test_page.is_file():
             raise HTTPException(status_code=404, detail="customer test page is not built")
         return FileResponse(customer_test_page, media_type="text/html; charset=utf-8")
+
+    @app.get("/v1/channels/adapters")
+    def channel_adapter_catalog(
+        admin: AdminPrincipal = Depends(require_admin),
+    ) -> list[dict]:
+        return [item.model_dump() for item in service.channel_adapters.catalog()]
 
     @app.get("/v1/integrations/taobao/capabilities")
     def taobao_capabilities(admin: AdminPrincipal = Depends(require_admin)) -> dict:
@@ -485,6 +576,163 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except SessionScopeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @app.post("/v1/chat/stream")
+    def chat_stream(
+        payload: ChatRequest,
+        principal: Principal = Depends(require_client),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> StreamingResponse:
+        def encode(event: dict) -> str:
+            data = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+            return f"data: {data}\n\n"
+
+        def events():
+            metadata: dict = {}
+            generated = False
+            try:
+                stream = service.chat_stream(
+                    principal,
+                    payload.session_id,
+                    payload.message,
+                    payload.context,
+                    idempotency_key=idempotency_key,
+                )
+                for item in stream:
+                    event_name = item["event"]
+                    if event_name == "meta":
+                        metadata = item
+                        yield encode(item)
+                        continue
+                    if event_name == "delta":
+                        generated = generated or not item.get("replay", False)
+                        yield encode({"event": "delta", "text": item["text"]})
+                        continue
+
+                    response = item["response"]
+                    if generated and response["sources"]:
+                        yield encode(
+                            {
+                                "event": "citations",
+                                "sources": response["sources"],
+                            }
+                        )
+                    if response["requires_human"]:
+                        yield encode(
+                            {
+                                "event": "handoff",
+                                "requires_human": True,
+                                "handoff_id": response["handoff_id"],
+                                "handoff_status": response["handoff_status"],
+                                "reason": response["reason"],
+                            }
+                        )
+                    yield encode(
+                        {
+                            "event": "done",
+                            "message_id": response["message_id"],
+                            "intent": response["intent"],
+                            "risk_level": response["risk_level"],
+                            "model_fallback": response["model_fallback"],
+                        }
+                    )
+            except ModelUnavailableError:
+                yield encode(
+                    {
+                        "event": "error",
+                        "code": "model_unavailable",
+                        "message": "model service is temporarily unavailable",
+                        "retry_advised": True,
+                    }
+                )
+                yield encode(
+                    {
+                        "event": "done",
+                        "message_id": metadata.get("message_id", ""),
+                        "intent": "unknown",
+                        "risk_level": "low",
+                        "model_fallback": True,
+                    }
+                )
+            except ModelError:
+                yield encode(
+                    {
+                        "event": "error",
+                        "code": "model_error",
+                        "message": "model generation failed",
+                        "retry_advised": False,
+                    }
+                )
+                yield encode(
+                    {
+                        "event": "done",
+                        "message_id": metadata.get("message_id", ""),
+                        "intent": "unknown",
+                        "risk_level": "low",
+                        "model_fallback": True,
+                    }
+                )
+            except SessionScopeError as exc:
+                # 会话/幂等冲突是客户端可预期错误：透传区分码（session_closed /
+                # session_scope_conflict / idempotency_key_conflict），不归为 internal_error
+                yield encode(
+                    {
+                        "event": "error",
+                        "code": getattr(exc, "code", "session_conflict"),
+                        "message": str(exc),
+                        "retry_advised": False,
+                    }
+                )
+                yield encode(
+                    {
+                        "event": "done",
+                        "message_id": metadata.get("message_id", ""),
+                        "intent": "unknown",
+                        "risk_level": "low",
+                        "model_fallback": True,
+                    }
+                )
+            except Exception:
+                yield encode(
+                    {
+                        "event": "error",
+                        "code": "internal_error",
+                        "message": "streaming response failed",
+                        "retry_advised": False,
+                    }
+                )
+                yield encode(
+                    {
+                        "event": "done",
+                        "message_id": metadata.get("message_id", ""),
+                        "intent": "unknown",
+                        "risk_level": "low",
+                        "model_fallback": True,
+                    }
+                )
+
+        return StreamingResponse(events(), media_type="text/event-stream")
+
+    @app.post("/v1/chat/sessions/{session_id}/messages")
+    def post_session_message(
+        payload: ChatMessageRequest,
+        session_id: str = ApiPath(
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9_.:-]+$",
+        ),
+        principal: Principal = Depends(require_client),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> StreamingResponse:
+        return chat_stream(
+            ChatRequest(
+                session_id=session_id,
+                message=payload.message,
+                context=payload.context,
+            ),
+            principal,
+            idempotency_key,
+        )
+
     @app.post("/v1/feedback", response_model=FeedbackResponse)
     def feedback(
         payload: FeedbackRequest, principal: Principal = Depends(require_client)
@@ -700,6 +948,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> HandoffShiftView:
         try:
             return service.handoff_staffing.create_shift(
+                tenant_id=admin.tenant_id,
+                operator_id=operator_id,
+                value=payload,
+                actor=admin.admin_id,
+            )
+        except StaffingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post(
+        "/v1/handoffs/operators/{operator_id}/shifts/recurring",
+        response_model=list[HandoffShiftView],
+        status_code=201,
+    )
+    def create_handoff_operator_recurring_shifts(
+        operator_id: str,
+        payload: HandoffRecurringShiftCreate,
+        admin: AdminPrincipal = Depends(require_admin),
+    ) -> list[HandoffShiftView]:
+        try:
+            return service.handoff_staffing.create_recurring_shifts(
                 tenant_id=admin.tenant_id,
                 operator_id=operator_id,
                 value=payload,

@@ -217,7 +217,7 @@ class AdminConsoleService:
                           AND a.event_type='chat.completed'
                         ORDER BY a.created_at DESC LIMIT 1) AS decision_audit_json
                 FROM messages m WHERE m.session_id=? AND m.tenant_id=?
-                ORDER BY m.created_at ASC
+                ORDER BY m.created_at ASC, m.rowid ASC
                 """,
                 (session_id, tenant_id),
             ).fetchall()

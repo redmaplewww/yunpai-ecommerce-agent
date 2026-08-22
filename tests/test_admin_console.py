@@ -141,15 +141,41 @@ def test_admin_console_isolates_simulation_sessions_and_exposes_decisions(tmp_pa
 def test_admin_console_page_and_audit_api(tmp_path) -> None:
     app = create_app(make_settings(tmp_path))
     with TestClient(app) as client:
-        page = client.get("/admin")
+        page = client.get("/admin/advanced")
         assert page.status_code == 200
         assert "yunpai-admin-console" in page.text
+        assert 'id="overviewScope"' in page.text
+        assert "/v1/admin/overview?scope=${encodeURIComponent(scope)}" in page.text
         assert "竞品分析" in page.text
         assert "商品与库存" in page.text
         assert "订单、物流与售后" in page.text
         assert "active_sku_count" in page.text
         assert "知识与 SOP" in page.text
         assert "质检与 VOC" in page.text
+        assert "运营辅助与文案" in page.text
+        assert 'id="opsDatasetFile"' in page.text
+        assert 'id="opsDatasetKey" value="virtual-ops-week-29"' in page.text
+        assert 'id="opsRecordForm"' in page.text
+        assert 'id="opsCopyForm"' in page.text
+        assert 'id="opsCopyResults"' in page.text
+        assert 'aria-live="polite" aria-busy="false"' in page.text
+        assert "模型正在生成，请稍候" in page.text
+        assert 'id="opsReportFindings"' in page.text
+        assert "/v1/ops-assistant/datasets/import" in page.text
+        assert "/v1/ops-assistant/copywriting/generate" in page.text
+        assert "/v1/ops-assistant/copywriting/regenerate" in page.text
+        assert 'id="opsCopyLength"' in page.text
+        assert 'value="xiaohongshu"' in page.text
+        assert 'value="livestream"' in page.text
+        assert 'value="product_detail"' in page.text
+        assert 'value="wechat_moments"' in page.text
+        assert "按修改内容重新生成" in page.text
+        assert "styles.length > 5" in page.text
+        assert "一次最多选择 5 种文案风格" in page.text
+        assert "selectedOpsCopyStyles" in page.text
+        assert "node.checked = false" in page.text
+        assert "/v1/ops-assistant/reports/analysis" in page.text
+        assert "模型 / 模板混合" in page.text
         assert "客服 Agent 评测" in page.text
         assert 'id="evaluationSuiteForm"' in page.text
         assert 'id="evaluationCases"' in page.text
@@ -197,6 +223,7 @@ def test_admin_console_page_and_audit_api(tmp_path) -> None:
         assert 'id="handoffQueueDialog"' in page.text
         assert 'id="handoffOperatorDialog"' in page.text
         assert 'id="handoffShiftManager"' in page.text
+        assert 'id="handoffShiftOccurrences"' in page.text
         assert 'id="handoffHistoryDialog"' in page.text
         assert 'id="handoffDispatchRows"' in page.text
         assert 'id="handoffDispatchAlerts"' in page.text
@@ -205,6 +232,7 @@ def test_admin_console_page_and_audit_api(tmp_path) -> None:
         assert "/v1/handoffs/dispatch/summary" in page.text
         assert "/v1/handoffs/dispatch/alerts/" in page.text
         assert "/presence-sessions" in page.text
+        assert "/shifts/recurring" in page.text
         assert "/shifts" in page.text
         assert "openHandoffActionDialog" in page.text
         assert "openDispatchActionDialog" in page.text
@@ -216,8 +244,10 @@ def test_admin_console_page_and_audit_api(tmp_path) -> None:
         assert 'id="serviceScope"' in page.text
         assert 'id="chatMessage"' in page.text
         assert 'id="newCustomerTestSession"' in page.text
-        assert "/v1/test/customer-chat" in page.text
-        assert "localTestApi" in page.text
+        assert "/v1/test/customer-chat/stream" in page.text
+        assert "streamLocalCustomerTest" in page.text
+        assert 'id="agentWorkStatus"' in page.text
+        assert 'id="agentWorkElapsed"' in page.text
         assert "customerTestSessionId" in page.text
         assert "qingchuan-flagship-001" in page.text
         assert 'id="clientKey"' not in page.text
@@ -242,6 +272,24 @@ def test_admin_console_page_and_audit_api(tmp_path) -> None:
         assert audit.status_code == 200
         assert audit.json()[0]["event_type"] == "connector.sync.succeeded"
         assert audit.json()[0]["detail"]["virtual"] is True
+
+
+def test_service_workbench_prioritizes_customer_testing(tmp_path) -> None:
+    app = create_app(make_settings(tmp_path))
+    with TestClient(app) as client:
+        page = client.get("/admin/advanced")
+        assert page.status_code == 200
+
+        service_view = page.text.split('id="view-service"', 1)[1].split(
+            'id="view-commerce"', 1
+        )[0]
+        test_position = service_view.index('id="serviceTestWorkbench"')
+        tools_position = service_view.index('id="serviceTools"')
+
+        assert test_position < tools_position
+        assert '<details class="service-tools" id="serviceTools">' in service_view
+        assert 'id="chatMessage"' in service_view[:tools_position]
+        assert 'id="conversationList"' in service_view[tools_position:]
 
 
 def test_local_admin_bypass_is_loopback_only_and_keeps_client_authentication(tmp_path) -> None:
@@ -269,3 +317,66 @@ def test_local_admin_bypass_is_loopback_only_and_keeps_client_authentication(tmp
         response = client.get("/v1/admin/overview")
         assert response.status_code == 403
         assert "loopback" in response.json()["detail"]
+
+
+def test_workbench_surfaces_adapters_rollouts_and_night_watch(tmp_path) -> None:
+    settings = replace(
+        make_settings(tmp_path),
+        mockchat_enabled=True,
+        mockchat_secret="mockchat-secret-1",
+    )
+    app = create_app(settings)
+    with TestClient(app) as client:
+        page = client.get("/admin/advanced")
+        assert page.status_code == 200
+        html = page.text
+        for marker in (
+            'id="adapterRows"',
+            'id="rolloutRows"',
+            'id="releaseNightMode"',
+            'id="releaseNightStart"',
+            'id="releaseNightEnd"',
+            'id="releaseSopAllowlist"',
+            "/v1/channels/adapters",
+            "/v1/admin/knowledge-rollouts",
+            "/v1/admin/sop-rollouts",
+        ):
+            assert marker in html
+
+        adapters = client.get("/v1/channels/adapters", headers=ADMIN_HEADERS)
+        assert adapters.status_code == 200
+        platforms = {item["platform"] for item in adapters.json()}
+        assert {"mockchat", "taobao"} <= platforms
+
+        created = client.post(
+            "/v1/admin/releases",
+            headers=ADMIN_HEADERS,
+            json={
+                "release_key": "workbench.night",
+                "name": "工作台夜间策略",
+                "platform": "mockchat",
+                "store_id": "mock-shop-1",
+                "mode": "assist",
+                "traffic_percentage": 100,
+                "intent_allowlist": ["product"],
+                "min_replay_cases": 1,
+                "max_replay_failure_rate": 0,
+                "max_replay_severe_errors": 0,
+                "runtime_min_samples": 1,
+                "max_runtime_failure_rate": 0,
+                "max_runtime_severe_errors": 0,
+                "night_mode": "automatic",
+                "night_window_start_utc": "22:00",
+                "night_window_end_utc": "07:00",
+                "sop_allowlist": ["allowed.flow"],
+            },
+        )
+        assert created.status_code in {200, 201}
+        policy = created.json()
+        assert policy["night_mode"] == "automatic"
+        assert policy["sop_allowlist"] == ["allowed.flow"]
+
+        for path in ("/v1/admin/knowledge-rollouts", "/v1/admin/sop-rollouts"):
+            listing = client.get(path, headers=ADMIN_HEADERS)
+            assert listing.status_code == 200
+            assert listing.json() == []
