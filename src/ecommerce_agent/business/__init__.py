@@ -32,12 +32,12 @@ from .ops_assistant import (
     OpsOperationRecordUpsert,
     OpsReportQuery,
 )
-from .orders import OrderService, OrderUpsert
-from .service import OperationsService
+from .orders import AfterSaleCaseType, OrderService, OrderUpsert
 
 __all__ = [
     "CatalogItemUpsert",
     "CatalogService",
+    "AfterSaleCaseType",
     "CompetitiveIntelligenceService",
     "CompetitiveAlertTransition",
     "CompetitiveCustomDimension",
@@ -69,3 +69,11 @@ __all__ = [
     "ReconciliationTaskTransition",
     "SettlementStatementUpsert",
 ]
+
+
+def __getattr__(name: str):
+    if name == "OperationsService":
+        from .service import OperationsService
+
+        return OperationsService
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

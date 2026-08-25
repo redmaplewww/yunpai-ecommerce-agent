@@ -7,8 +7,9 @@
 
 - 项目名称：云湃电商一体机 Agent
 - 项目 ID：`yunpai-ecommerce-agent`
-- 代码仓库：`https://github.com/redmaplewww/yunpai-ecommerce-agent`（public）
-- 项目负责人：云湃一体机项目组
+- 代码仓库（origin）：`https://github.com/a1024053774/yunpai-ecommerce-agent.git`
+- 上游仓库（upstream）：`https://github.com/redmaplewww/yunpai-ecommerce-agent.git`（public）
+- 项目负责人：闫睿涵
 - 风险等级：T3；顾客会话、订单上下文和平台凭证可能涉及个人信息或敏感业务数据
 
 ## 项目目标
@@ -16,6 +17,7 @@
 - 首先建立可实际签约、申请、授权、联调和验收的电商连接能力：依法访问店铺后台数据，接收并回复客服消息，支持人工随时接管，并将结果回写原平台。
 - 在真实连接和数据闭环稳定后，再把现有 Agent 安全基线接入渠道，逐步扩展知识、SOP、低风险业务执行、质检/VOC 和经营任务闭环。
 - 在真实平台暂不可用时，使用显式 `virtual=true` 的连接器建立稳定契约，优先开发仓储、竞品、商品、订单、指标、营销和利润等模块化经营能力。
+- 在店铺暂时只有查看权限时，以脱敏报表导入和人工配置先交付纯电商只读 Demo，依次形成销售/售后客服、商品流量与生命周期、预测补货/订购单及利润准备度闭环；真实写动作仍等待正式授权和独立 Gate。
 
 ## 当前焦点
 
@@ -104,8 +106,16 @@
 | D-033 | 运营看板默认只看真实运营来源，虚拟/评测必须显式切换 | 场景验收和评测会产生会话、指标、人工任务和派单 job；混入默认看板会误导业务判断 | schema v22 会话来源分类；默认 `operational` 排除 simulation/evaluation；后台提供 `simulation/evaluation/all` 切换并显示来源标签和引用 |
 | D-034 | 确定性代码不做语义路由，关键词与前置分类只作信号 | 关键词规则、分类标签和分数阈值把分类误差固化成路由误差，模型失去纠错机会；D-010 只约束了拓扑，节点内部同类问题在 2026-08-07 审计中大量确认 | 硬边界仅限安全与可执行性校验；规则/分类输出进 prompt、检索加权与风险标记；gate 只因可验证执行失败向保守方向降级；快速路径仅限已审核且完全匹配内容；细则见 CONTRIBUTING 第 10 节与 `docs/AUDIT_ROUTING_EVOLVABILITY_20260807.md` |
 | D-035 | 共享事实单一权威源，测试只断言自身增量 | 计数全等、全量快照和版本精确比对把「当前状态」写成永久不变量，正常新增即挂；同一事实手抄多处已产生真实缺陷（`_validate_schema` 重复键）与大面积文档腐烂 | 枚举/版本/清单单点定义，副本须交叉校验或生成；测试用成员与下界断言，不断言他人不存在；版本化字段必须有读侧；现行文档引用权威源而非写死数字；细则见 CONTRIBUTING 第 11 节 |
-| D-037 | Traffic Lab 流量点直接绑定不可变 listing revision，关系键同时绑定租户 | 仅按 SKU 和时间回推标题、主图或价格会在重叠、乱序和跨租户 ID 猜测时产生歧义 | schema v28 使用 `tenant_id + id` 复合外键；revision 数据库级禁止更新/删除；可归属 metric 与版本化隔离记录按 `tenant_id + source_id` 互斥，缺失/未知/歧义/越界归属不进入分析；窗口重叠/缺口由确定性质量报告暴露 |
+| D-037 | Traffic Lab 流量点直接绑定不可变 listing revision，来源身份为 `(tenant_id, connector_id, source_id)` | 仅按 SKU/时间回推 revision 会产生归属歧义；仅按 tenant/native source ID 决胜会让不同 connector 冲突或覆盖 | schema v32 accepted/quarantine 均使用三元唯一键并只在同一三元身份间互斥；accepted connector 从不可变 revision 推导并校验显式身份；历史 quarantine 只从冻结 payload 读取 connector，缺失进入显式 `legacy_unscoped`，新写与分析均禁止该隔离身份；source ID 原文和 store scope 不参与身份改写；缺失/未知/歧义/越界归属仍不进入分析 |
 | D-038 | 虚拟推流 ground truth 只存在于 Connector 私有 fixture 生成边界 | 若隐藏权重或预期方向进入 PullRecord、数据库或 Traffic Lab 公共包，后续分析会读取答案而不是从观测恢复方向 | `VirtualTaobaoConnector` 只返回 revision、指标和稳定变更回执；隐藏输入是私有生成函数的局部状态，不作为对象属性、公共导出或持久字段；Traffic Lab importer 只消费标准 `PullRecord` |
+| D-039 | Forecast Eval oracle 与生产预测输入物理分段并审计实际字段 | 若期望类型、方向或阈值在 forecast/plan 调用前混入 observation，评测会变成答案泄漏；只声明“未使用”又不可证伪 | scenario runner 只接收 synthetic input，生产 `ForecastRunService` / `InventoryPlanningService` 完成后才读取独立 oracle；报告记录实际 service/engine/reader/policy 字段、输入 digest 与 oracle overlap，任一 overlap 或未登记调用字段使 Gate 失败；存在非零回测误差时，P80/P95 宽度塌缩为零也必须失败 |
+| D-040 | Switchback 与店铺经营日使用版本化店铺业务日历，缺配置 fail closed | UTC 与店铺本地日期/星期会给出相反质量门；import 时区、服务器时区和 Forecast 全局时区都不是店铺事实 | schema v32 权威记录按 `(tenant_id, store_id)` 保存 IANA timezone、record version、effective time 与审计主体；实验创建时固化 calendar ID/version/timezone/policy；窗口仍存 UTC，hour/date/weekday 用 `ZoneInfo` 转换，duration 保持绝对时间；缺记录拒绝创建，旧实验缺证据分析 blocked；simulate-store 显式写入 fixture timezone，不提供请求覆盖或任何时区回退 |
+| D-041 | 店铺暂不可写时先走报表驱动的只读 Demo，并分离证据状态与实际来源类型 | 当前千牛子账号只能查看，真实 API/店铺写权限尚未取得；真实导出只有店铺级流量汇总，没有 SKU 级曝光/点击或 listing revision 时窗。若混淆来源、缺失和模拟数据，会制造虚假的 SKU 经营结论 | 页面/字段 `evidence_state` 统一为 `actual/manual/demo/missing`；存在证据记录时 `source_kind` 仅为 `actual/manual/demo`，`missing` 不创建导入记录。SKU 流量与 revision 可用隔离 Demo 跑通，但不进默认 operational 视图；真实模式保留原始粒度，禁止把店铺总量拆成 SKU。字段带 data_as_of 和引用；敏感原始列不进 Git/模型/普通日志；浏览器登录态和 Cookie 不作为 Connector 或验收证据 |
+| D-042 | 订购单、补货与利润结论采用人工确认和完整度 Gate | 当前采购成本、真实订购单、运输周期和二次销售整备成本不可提供；自动补零或自动确认会制造错误采购与虚假净利润 | 系统只生成订购单 draft，人工确认且无采购/付款/ERP/库存写动作；运输中/收货/逾期只按人工收集的供应商或物流证据跟踪。利润按签收确认收入，共用 canonical ledger 分销售利润、经营利润、财务最终净利润；缺对应必需费用时该层正式值不可用，演示值只能显示试算标签；财务最终净利润仅授权视图可见；纯电商范围不建设生产工单 |
+| D-043 | M7-R～M10-R 每个里程碑采用单一开发负责人和独立 WP5 验收 | 把同一 M 的功能拆给多人会割裂上下文；逐包互验又可能让验收人参与同一 M 的其他开发，无法证明整链独立 | 四人各负责一个完整 M 的 WP1～WP4：谢良璇/M7-R、闫睿涵/M8-R、胡磊/M9-R、缪海南/M10-R；WP5 分别由缪海南、谢良璇、闫睿涵、胡磊交叉验收。WP5 可写独立测试/报告但不得修改该 M 实现；失败退回原开发负责人修复后再独立复验；参与实现即失去验收资格 |
+| D-044 | M7-R 关键路径由项目负责人承担，M10-R 按两条业务链拆包，同时保留独立 WP5 | M7-R 阻塞所有下游，需要由闫睿涵优先拉通；项目负责人明确要求在后续多承担工作，并在 M10-R 领取两个工作包。D-043 的独立验收原则仍成立，但其“每个 M 只能一名开发者”的当前派工已不再适用 | M7-R WP1～WP4 由闫睿涵开发、缪海南验收；M8-R 与 M9-R 分工不变；M10-R WP1/WP4 由闫睿涵、WP2/WP3 由缪海南开发，胡磊验收。任何参与同 M 开发的人均不得承担该 M WP5。M7-R 采用 WP1 契约、WP2 数据域、WP3 身份映射逐级解锁，WP4/WP5 仍约束 M7-R 自身候选与签署，不把整个 M7-R 作为下游启动门 |
+| D-045 | 收敛项目负责人开发范围，M8-R 交回谢良璇 | 项目负责人明确要求不承担过多开发包，只保留 M7-R 与 M10-R 两个开发包；M8-R 交回原团队成员。M8-R 原 WP5 负责人谢良璇改为开发后失去验收资格 | 闫睿涵仅承担 M7-R WP1～WP4 与 M10-R WP1/WP4，并继续独立验收 M9-R；M8-R WP1～WP4 由谢良璇开发，WP5 改由未参与 M8-R 开发的缪海南负责。M7-R、M9-R、M10-R 其余分工及 D-044 的分阶段解锁、费用粒度和产品边界不变；任何 WP5 仍不得参与同 M 开发 |
+| D-046 | M10-R 恢复单一开发负责人，WP1～WP4 统一由缪海南承担 | 项目负责人明确要求把 M10-R WP1/WP4 改回缪海南；同一开发人贯通输入、预测、单据、费用和决策链，可减少跨包上下文与接口漂移 | M10-R WP1～WP4 全部由缪海南开发，WP5 仍由未参与开发的胡磊独立验收。D-044/D-045 中 M10-R 的人员派工被本决策取代；M7-R、M8-R、M9-R 当前分工，以及 D-044 的 M7 分阶段解锁、费用粒度和产品边界继续有效 |
 
 ## 按需读取索引
 
@@ -119,11 +129,44 @@
 
 ## 路线变更记录
 
+- 2026-08-17：项目负责人确认 D-046，将 M10-R WP1/WP4 改回缪海南。M10-R WP1～WP4
+  现由缪海南作为单一开发负责人完整承担，WP5 仍由未参与开发的胡磊独立验收。该决定
+  只取代 D-044/D-045 中 M10-R 的人员派工；M7-R、M8-R、M9-R 分工、M7 分阶段解锁、
+  费用粒度和产品范围不变，也不表示 M10-R 已开始、实现或验收。
+- 2026-08-17：项目负责人进一步收敛本人开发范围，新增 D-045。闫睿涵只保留 M7-R
+  WP1～WP4 和 M10-R WP1/WP4；M8-R WP1～WP4 交给谢良璇。由于谢良璇改为 M8-R
+  开发者，M8-R WP5 改由未参与开发的缪海南负责。M9-R 与 M10-R 其余分工不变，M7-R
+  分阶段解锁及 Claude 反馈对应的产品修订继续有效。该调整只修改规划责任，不表示工作包
+  已开始、实现或验收；其中 M10-R 人员派工后来由 D-046 取代。
+- 2026-08-17：项目负责人审阅 Claude 的只读计划反馈后确认 D-044。M7-R WP1～WP4 改由
+  闫睿涵承担，WP5 仍由缪海南独立验收；M10-R WP1/WP4 由闫睿涵、WP2/WP3 由缪海南
+  承担，WP5 仍由胡磊独立验收，M8-R/M9-R 不变。同时把 M7-R 改为 WP1 契约、WP2
+  数据域、WP3 身份映射逐级解锁下游，补记费用来源/粒度线索与暂缓能力。该决定取代
+  D-043 的当前派工及“每个 M 只允许一名开发者”部分，但保留 WP5 必须与同 M 全部开发
+  人员独立的原则；当前仍为规划调整，不代表任何功能实现或验收。其 M8-R 当前派工后来
+  由 D-045 取代，其余产品与依赖修订继续有效。
+- 2026-08-14：项目负责人纠正 M7-R～M10-R 分工模型，新增 D-043。取消“每个功能包分给
+  不同开发者并逐包配验收人”的旧轮转；改为每个 M 一名开发负责人完整承担 WP1～WP4，
+  WP5 由另一名未参与该 M 开发的人独立验收。当前矩阵为谢良璇/M7-R、闫睿涵/M8-R、
+  胡磊/M9-R、缪海南/M10-R，验收依次由缪海南、谢良璇、闫睿涵、胡磊承担。该变更只
+  调整规划与责任边界，不代表任何工作包已开发或验收；其具体派工与单开发人约束后来由
+  D-044 取代，独立 WP5 原则继续有效。
+- 2026-08-14：经项目负责人确认，M7-R～M10-R 产品口径完成二次收口：真实导出不含 SKU
+  级流量与 revision 时窗，M9-R 允许用隔离模拟数据跑完整实验 Demo，但真实模式禁止把
+  店铺总量拆成 SKU；D-041 将 `evidence_state` 四态与 `source_kind` 三类分离，`missing`
+  不再伪装成导入来源；履约仅按订单导出快照接入；利润按签收确认收入，分销售利润、
+  经营利润和授权的财务最终净利润，并补齐包装/分拣、运费险、坑位/服务、佣金、赠品/
+  公益等费用域；订购单运输状态只按人工证据跟踪。当前仍为规划文档，不代表功能实现。
+- 2026-08-14：依据刘经理已确认的产品方向和当前只读数据条件，将后续路线冻结为四个里程碑：M7-R 只读经营数据与 Demo 事实底座、M8-R 销售与售后客服、M9-R 商品流量与生命周期、M10-R 预测补货/订购单/经营决策。新增 D-041/D-042，明确来源四态、缺失不补零、千牛不写、订购单人工确认、正式净利润完整度 Gate、无生产工单/ERP 替代。详细任务书见 `docs/tasks/ECOMMERCE_CLOSED_LOOP_ROADMAP.md`；当前仅完成规划，不代表功能实现或生产放行。
 - 2026-07-23：0.22.6 收敛后台视觉与响应式边界。经营总览改为独立内容列，活动列表、表格、客服会话、消息与测试结果使用受限高度和内部滚动；390px 下导航、KPI、筛选和会话区可读且无页面级横向溢出。7 项后台/API 定向测试和浏览器桌面/移动端实测通过，console error/warning 为 0；不改变模型、认证、数据隔离或生产 Gate。证据 E-20260723-004。
 - 2026-07-23：0.22.4 将顾客测试收敛到原后台智能客服页。此前卡片误走正式 `/v1/chat`，要求输入客户端密钥；现改走默认关闭、回环受限的 `/v1/test/customer-chat`，预置演示店铺上下文并显示实际回答、风险、追踪和来源，同时自动归入 simulation。正式客户 API 鉴权未改变。223 项全量测试、页面 JS 和浏览器实际保修对话通过；生产 Gate 不豁免。证据 E-20260723-002。
 - 2026-07-23：0.22.5 将 GLM Coding Plan 作为显式本机测试模型接入原后台顾客测试页面，使用标准 Chat Completions 非流式请求。修复 SSE 读取超时和模型将空容器输出为 null 导致的结构化决策校验失败；页面实测得到真实模型回答，审计轨迹为 `deliberate:model:answer -> generate:model -> verify:passed`。密钥仅由进程环境提供。226 项全量测试通过。证据 E-20260723-003；生产 Gate 不豁免。
 
 按时间倒序追加：日期、决定、原因、影响、确认来源。
+
+- 2026-08-13：F-322 已在未提交 worktree 实施 schema v32。D-040 新增单一版本化店铺业务日历服务，实验固化证据，switchback 使用 IANA 本地 hour/date/weekday，缺配置与 legacy 缺证据 fail closed；D19 改用 fixture 声明店铺并由 simulate-store 写入该店日历。D-037 accepted/quarantine 改为 `(tenant, connector, source_id)`，accepted 由 revision 校验/推导 connector，legacy quarantine 缺 connector 进入 `legacy_unscoped` 且分析显式排除；迁移逐项校验 count/hash/version/FK/双态冲突。日历旧实现红测 `8 failed`，三元身份旧实现红测 `5 failed, 1 passed`；修复后新契约 `16 passed`、Traffic 相邻 `74 passed`、迁移/灾备 `48 passed`、规定 14 文件加 provenance `135 passed`，静态检查与台账校验见 E-20260813-018。未运行仓库全量、真实数据或长稳，不构成生产放行。
+
+- 2026-08-13：产品裁定两项 M5-R 契约，实现尚未开始。Switchback 采用版本化店铺业务日历（D-040），缺配置 fail closed，否决每实验显式时区与正式 UTC 日历。D-037 身份键裁定改为 `(tenant_id, connector_id, source_id)`，缺 connector 的历史隔离行进入 `legacy_unscoped` 且禁止分析，否决 canonical 字符串命名空间与“Connector 自称 tenant-global”。schema 使用 **v32**：origin PR #11 已占用 v31（统筹 Agent 会话表）；PR #12 不新增 schema。本决策只锁定契约与占号，不把日历或三元身份写成已落地。来源：用户确认选择 A/A，并要求按最新 PR 占号改用 v32；详见 `docs/M5R_TRAFFIC_LAB_PENDING_DECISIONS_20260813.md` 与 `docs/tasks/M5R_TRAFFIC_LAB_V32_CODEX_HANDOFF.md`。
 
 - 2026-07-22：0.22.2 将后台客服与派单数据默认收敛到真实运营范围。schema v22 为 sessions 增加来源分类和来源引用，后台默认 `operational` 排除 simulation/evaluation，同时允许显式切换模拟、评测和全部数据；智能客服详情显示来源标签、Mock 模型状态、决策模式、工具、上下文和轨迹。最终 221 项全量测试、20/20 安全评测、compileall/JS、8104 health/ready、HTTP 场景 13/13 和 Edge 页面通过；生产 Gate 不豁免。证据 E-20260722-011。
 

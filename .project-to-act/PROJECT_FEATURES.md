@@ -1,6 +1,8 @@
 # 项目功能
 
 > 功能范围与状态的唯一清单。功能变化后同步进度；未验证的功能不得标记为已完成。
+> 运行时包版本以 `PROJECT_VERSIONS.md` 的“当前版本”、`pyproject.toml` 和包
+> `__version__` 为准；历史功能记录中的 `0.31.0`～`0.33.0` 是未升包的内部候选标签。
 
 ## 状态定义
 
@@ -50,7 +52,7 @@
 | F-205 客服消息接收与原平台回复 | P0 | 已阻塞 | F-201、专项客服权限、测试子账号 | 合法接收客户消息并在原平台身份下回复，具备验签、顺序、去重、回执、限流、失败降级和全链路审计 | 0.16.0 本地 Qimen HTTP 已验证事件/任务事务、去重、Agent 恢复、精确 source event 和 outbox 回执闭环；真实链路仍阻塞于客服机器人资格、奇门场景和平台分配凭证，见 E-20260722-002 |
 | F-206 会话归属与人工接管 | P0 | 进行中 | F-205、F-005 | 明确机器人/人工坐席归属、在线状态、转接、暂停、排队、超时和恢复规则；人工接管后自动发送立即停止 | 0.21.0 已实现显式值守 session/心跳、绝对时间班次、自动/人工派单隔离、持久作业/告警；0.19.0 队列/SLA 与 0.16.0 owner/发送二次检查保持通过；真实平台转接、周期排班和业务 SLA 待联调，见 E-20260722-007 |
 | F-207 审核服务商与合作接入路线 | P0 | 已规划 | F-201、商务合作 | 对无法由普通 API 完成的客服/营销能力，确定平台服务市场、ISV 或客户既有供应商合作方式及数据责任边界 | 新报告第 7 至 9、11 章；待服务商演示与报价 |
-| F-208 报表/文件只读兜底接入 | P1 | 已规划 | 客户导出权限 | 在 API 暂不可用时，可校验导入平台报表并记录来源、时间、店铺、字段版本和重跑结果；明确不支持实时客服接管 | 待字段样本 |
+| F-208 报表/文件只读兜底接入 | P1 | 已规划 | 客户导出权限 | 在 API 暂不可用时，可校验导入平台报表并记录来源、时间、店铺、字段版本和重跑结果；明确不支持实时客服接管 | 首批订单、商品、库存、经营指标、推广、退款、收入和客服话术等只读样本已收到；字段白名单、脱敏、版本契约和正式导入实现归 F-323，当前不代表实时/API 接入 |
 | F-209 RPA 合规例外路线 | P2 | 候选 | 法务评审、平台许可、客户书面授权 | 仅在官方书面允许且无可用 API 时评估；不得依赖 Cookie 抓取、绕过风控或隐藏自动化，必须可随时人工停用 | 无，非产品主路线 |
 | F-210 连接能力注册表与联调验收 | P0 | 进行中 | F-201 至 F-209 | 每个连接器声明可读/可写数据域、客服能力、权限、限流、错误、降级和验收证据；未声明能力不得被上层调用 | 淘宝 capability API 已声明官方接入模型、四个接口、平台分配参数和运行门禁；真实控制台证据待补 |
 | F-301 全域业务模块注册表 | P0 | 已完成 | F-001 | 商品、订单、仓储、竞品、营销、财务、指标和客服声明职责、边界、状态与 Agent 工具，API 状态不虚报 | `src/ecommerce_agent/business/registry.py`、`GET /v1/modules`、`tests/test_operations_modules.py` |
@@ -62,7 +64,7 @@
 | F-307 指标语义与经营诊断 | P0 | 已完成 | F-303、F-305、F-306 | 六项指标公式代码化；模型只选择严格 QuerySpec；结果带定义版本、水位、质量和证据，额外 SQL 字段被拒绝 | `business/metrics.py`、`POST /v1/metrics/query`、`get_business_metric`、E-20260721-010 |
 | F-308 营销与内容模块 | P1 | 已完成 | F-305、F-307、审批 | 版本化广告日指标、ROAS/CTR/无转化花费诊断、内容草稿有限事实检查和 Agent 只读工具均已落地；不自建实时竞价，预算与发布仍必须审批 | `src/ecommerce_agent/business/marketing.py`、`operations_api.py`、D14、`tests/test_marketing_finance_api.py`、`tests/test_marketing_finance_pressure.py`、`docs/marketing-finance-pressure-evidence.json`、E-20260723-005、E-20260724-001、E-20260724-002 |
 | F-309 利润与对账模块 | P1 | 已完成 | F-306、F-307、成本口径 | 来源版本化费用与结算单、管理利润估算、差异任务与人工流转、Agent 只读工具均已落地；不替代财务总账、税务或资金指令 | `src/ecommerce_agent/business/finance.py`、`operations_api.py`、D15、`tests/test_marketing_finance_api.py`、`tests/test_marketing_finance_pressure.py`、`docs/marketing-finance-pressure-evidence.json`、E-20260723-005、E-20260724-001、E-20260724-002 |
-| F-310 本地经营与客服管理后台 | P0 | 已完成 | F-005、F-109、F-301、F-304 至 F-307 | `/admin/advanced` 聚合经营总览、客服会话/证据回放、人工任务、商品库存、订单物流售后、受控指标、竞品、版本化客户评测、场景验收、发布、模块状态和审计；管理数据 API 强制租户鉴权 | 0.22.6 在既有数据范围隔离和真实输入输出基础上，约束总览、表格、会话和移动端控件尺寸；2026-08-10 为缺数据页面补充可重放的显式 virtual 展示数据，总览增加 operational/simulation/evaluation/all 范围选择且默认不混入模拟数据；因 F-317 增加统筹入口后保留为高级控制台，见 E-20260723-004、E-20260810-002 |
+| F-310 本地经营与客服管理后台 | P0 | 已完成 | F-005、F-109、F-301、F-304 至 F-307 | `/admin` 聚合经营总览、客服会话/证据回放、人工任务、商品库存、订单物流售后、受控指标、竞品、版本化客户评测、场景验收、发布、模块状态和审计；管理数据 API 强制租户鉴权 | 0.22.6 在既有数据范围隔离和真实输入输出基础上，约束总览、表格、会话和移动端控件尺寸；2026-08-10 为缺数据页面补充可重放的显式 virtual 展示数据，总览增加 operational/simulation/evaluation/all 范围选择且默认不混入模拟数据，见 E-20260723-004、E-20260810-002 |
 | F-124 SSE 流式客服接口 | P0 | 已完成 | F-001、F-104、F-125 | 对外 SSE 逐段回复；两段式生成保持 LangGraph 拓扑零改动；断连重试复用既有幂等键不产生重复回复；检索无命中、模型超时与限流三条降级路径与非流式一致 | 0.31.0 `stream_generate` 只产出 delta 不聚合，`verify`/`persist` 抽为可复用步骤；D23 进一步由 `prepare_generation` 统一无证据、精确批准知识、Prompt 变体、预算和模型消息，流式服务不再复制图内生成分支。`POST /v1/chat/stream` 事件协议保持不变，`MODEL_ENABLED=false` 时零外部请求。见 `src/ecommerce_agent/graph.py`、`service.py`、`tests/test_chat_stream.py`、`tests/test_service_stream.py`、`docs/works/13-feature-m4-customer-service/SSE_EVENT_PROTOCOL.md` |
 | F-125 会话 Token 预算与生命周期 | P0 | 已完成 | F-002、F-103、F-106 | 上下文窗口由条数截断改为 Token 预算截断，拼入检索知识后总量不超模型上限的 70%；会话 CRUD 四端点具备游标分页与租户/主体双重过滤；空闲超时独立配置且跳过未结人工任务 | 0.30.0 `tokens.py` 确定性保守估算（CJK 1 token/字，其余 ceil(len/4)），至少保留最近一轮并标记 `over_budget`；截断元信息作为 `history_window` 证据进入上下文快照；越权访问返回 404 不返回 403。见 `src/ecommerce_agent/tokens.py`、`chat_sessions_api.py`、`tests/test_context_budget.py`、`tests/test_chat_sessions_api.py`、`tests/test_session_idle.py`、`docs/works/13-feature-m4-customer-service/SESSION_DATA_MODEL_AND_API.md` |
 | F-126 客服意图识别与路由 | P0 | 已完成 | F-003、F-005、F-105、F-107、F-118 至 F-120 | 受控四分类、规则 advisory signal、模型限时分类、意图路由配置、检索与 Prompt 变体选择、分类元数据持久化；规划模型决定语义步骤，分类标签不直接决定 answer / handoff / SLA；不改变 LangGraph 拓扑 | schema v27（避让 M6 已登记的 v26）；D24 恢复非复核规则命中的 `rule / 0.95` 零模型短路；D25 为 deliberate 配置独立 15 秒/300-token/DeepSeek thinking-disabled 预算，进度询问标注口径进入模型，普通售后与追责 handoff 边界收敛。当前泄漏 40 条仍为 `31/40=77.5%`，投诉平衡 precision `100%` / recall `65%` / 负例误报 `0/20`，分类 gate 保持 failed；端到端 WP4 complaint `8/8`、handoff recall `90%`。见 `src/ecommerce_agent/intent.py`、`intent_routing.json`、`graph.py`、`tests/test_intent_routing.py`、`FIX14_GATE_DECISION_20260808.md`、E-20260808-004 |
@@ -70,14 +72,139 @@
 | F-312 Traffic Lab Listing / Creative 数据模型 | P0 | 已完成 | D-014、schema v28 | asset、revision、metric、metric quarantine、experiment、window、analysis run 具备来源/载荷契约、安全 storage reference、不可变 revision、唯一追溯、隔离互斥、窗口质量检测、状态机和租户隔离；v27 存量库可前向迁移 | `src/ecommerce_agent/traffic_lab/`、`src/ecommerce_agent/database.py`、`tests/test_traffic_lab.py`、`tests/test_migrations.py`、E-20260809-001/E-20260809-002；不含 WP2 importer、WP3–WP5、API、模块 available 或生产结论 |
 | F-313 Traffic Lab 数据接入与虚拟推流器 | P0 | 已完成 | F-312、D-014、D-038 | `listing_revision` / `traffic_metrics` Connector resources、CSV/JSON 小时/日级规范化、逐行拒绝与缺失/越界/歧义归属隔离、稳定变更回执、幂等重放和含噪声方向/缺货 fixture 可复验；公开 revision 提供库存控制变量，隐藏策略不进入分析输入 | `src/ecommerce_agent/traffic_lab/ingestion.py`、`src/ecommerce_agent/connectors/_virtual_traffic.py`、`tests/test_traffic_lab_ingestion.py`、E-20260809-003；沿用 schema v28，不含专用 Traffic Lab API、隔离处置 UI、WP3–WP5、模块 available 或生产结论 |
 | F-314 Traffic Lab 标题 / 图片特征引擎 | P0 | 已完成 | F-312、D-034、D-035 | `feature_schema_version` 单点冻结标题/图片特征清单、统计词表、阈值和 extractor 版本；保留 `image-v1` 读侧并以 `image-v2` 修复无空格中文重复统计、全分辨率图片基础统计与相邻边缘，同一 asset 可显式按 v1/v2 重算且不改资产；可选语义层只产 advisory signal，缺失/异常不改变确定性块 | `src/ecommerce_agent/traffic_feature_schema.py`、`src/ecommerce_agent/traffic_lab/features.py`、`tests/test_traffic_lab_features.py`、E-20260809-006；沿用 schema v28，不含持久特征表、JPEG 解码、真实多模态模型、API、路由/实验 Gate 权限、模块 available 或生产结论 |
-| F-315 Traffic Lab 实验与黑盒分析引擎 | P0 | 已完成 | F-312、F-313、D-034、D-035 | `traffic-analysis-v2` 只按实际窗口取数并排除 washout，固化 effect/95% 区间/样本量/lag；switchback 强结论要求小时、日期、星期、时长、顺序和逐次 washout 平衡，且最新同指标 A/A 通过且输入未过期；完整值/哈希快照可重放。确定性 run 先落库，AI 只能限时补充解释字段 | `src/ecommerce_agent/traffic_lab/analysis.py`、`scripts/run_traffic_analysis_eval.py`、`evals/traffic_lab/wp4_blackbox_v1.json`、`tests/test_traffic_lab_analysis.py`、`tests/test_traffic_lab_blackbox_eval.py`、E-20260810-006（黑盒边界审计）与 E-20260809-007（分析引擎）；沿用 schema v28，无新依赖/API/available 登记，不含 WP5、真实平台因果结论或生产放行 |
-| F-316 Traffic Lab API / Agent / Admin / Eval | P0 | 已完成 | F-301、F-310、F-312 至 F-315、D-030、D-034、D-035、D-038 | 管理员限定的完整实验工作流与显式分析、持久化分析证据只读工具、动态目录交叉校验、实验控制台及数值/结构化机制 Eval；`traffic_lab` 登记 available，D19 预留并以 public services 写入 `virtual=true` 场景，未增加客服关键词路由、自动发布、标题/图片改写或投放 | `src/ecommerce_agent/traffic_lab_api.py`、`business/registry.py`、`business/service.py`、`simulation.py`、`docs/admin-console.html`、`evals/traffic_lab/wp5_mechanism_v1.json`、`tests/test_traffic_lab_api.py`、`tests/test_traffic_lab_wp5.py`、`tests/test_virtual_store_simulation.py`、E-20260810-007；沿用 schema v28、无新依赖或迁移，真实平台因果与生产放行不在本结论内 |
-| F-317 统筹 Agent 极简经营工作台 | P0 | 已完成 | F-003、F-310、F-311、F-316、D-034 | `/admin` 以单一对话为主入口，模型按语义选择现有商品、订单、库存、指标、竞品、营销、利润、客服、治理、渠道、流量实验、模块和运营辅助工具；商品与订单支持管理员授权范围内的无关键词列表查询；对疑似误判的动作模式由模型二次复核，工具参数拒绝可重规划且同一无效调用不循环；已有事实时规划/整理失败降级为产品语言摘要；SSE 显示工作阶段、事实调用和追踪号；写请求只生成确认卡；原后台折叠到 `/admin/advanced` | `src/ecommerce_agent/workspace_agent.py`、`workspace_api.py`、`workspace_presenter.py`、`docs/agent-workspace.html`、`tests/test_workspace_agent.py`、`tests/test_workspace_presenter.py`；2026-08-11 真实 DeepSeek 10 类旅程初测 9/10，组合查询缺陷修复后同例纠错回归 1/1；扩大专项 74/74、Windows 时区原失败点 1/1；全量 pytest 在 15 分钟边界未完成，不据此宣称全量通过，见 E-20260811-001 |
+| F-315 Traffic Lab 实验与黑盒分析引擎 | P0 | 已完成 | F-312、F-313、D-034、D-035 | `traffic-analysis-v2` 只按实际窗口取数并排除 washout，固化 effect/95% 区间/样本量/lag；switchback 强结论要求小时、日期、星期、时长、顺序和逐次 washout 平衡，且最新同指标 A/A 通过且输入未过期；同一 input snapshot comparer 同时约束 prior A/A 与 listing freshness，metric 更正不改历史 effect 但旧 run 不再冒充 current。确定性 run 先落库；模型启用时经共享 gateway 与 explanation-only schema 限时补充解释/假设/单变量建议；分析同时冻结 `source-provenance-v1`，越权字段拒绝、禁用/异常/超时显式降级 | `src/ecommerce_agent/traffic_lab/{analysis,freshness}.py`、`scripts/run_traffic_analysis_eval.py`、`evals/traffic_lab/wp4_blackbox_v1.json`、`tests/test_traffic_lab_analysis.py`、`tests/test_traffic_lab_blackbox_eval.py`、E-20260810-006、E-20260809-007、E-20260813-007/E-20260813-009/E-20260813-010；沿用 schema v28，无新依赖/API/available 登记，不含真实模型解释质量、真实平台因果结论或生产放行 |
+| F-316 Traffic Lab API / Agent / Admin / Eval | P0 | 已完成 | F-301、F-310、F-312 至 F-315、D-030、D-034、D-035、D-038 | 管理员限定的完整实验工作流与显式分析、持久化分析证据只读工具、动态目录交叉校验、实验控制台及数值/结构化机制 Eval；模型工具强制单店范围，显式或可信 store 均不可跨同租户多店聚合；公开 HTTP 与后台可按领域状态机完成 draft→ready→running→completed，公开写强制乐观锁并审计；`traffic_lab` 登记 available，D19 以 public services 写入 `virtual=true`，先通过 clean A/A，再运行完整控制、单变量、平衡且含 washout 的 switchback，并强制质量门与统计结论，未增加客服关键词路由、自动发布、标题/图片改写或投放 | `src/ecommerce_agent/traffic_lab_api.py`、`business/registry.py`、`business/service.py`、`simulation.py`、`docs/admin-console.html`、`evals/traffic_lab/wp5_mechanism_v1.json`、`tests/test_traffic_lab_api.py`、`tests/test_traffic_lab_wp5.py`、`tests/test_virtual_store_simulation.py`、E-20260810-007/E-20260813-005/E-20260813-006/E-20260813-008；沿用 schema v28、无新依赖或迁移，真实平台因果与生产放行不在本结论内 |
+| F-317 M6-R Demand Fact 数据层 | P0 | 已完成 | D-014、D-035、schema v29 | 冻结 `demand-v1`，从现有订单/订单行建立可重放的 store + SKU + business date 日需求事实；store-wide 以 `demand-sku-universe-v1` 从窗口订单行与 tenant/store scoped 公开库存投影取并集并固化成员来源/count/digest，覆盖完整的无订单库存 SKU 为真实零，coverage missing 保持 null；包含水位、回补与数据质量/缺货状态 | `src/ecommerce_agent/forecasting/`、`tests/test_forecasting_demand.py`、`docs/tasks/M6R_DEMAND_FORECAST_WORKBENCH.md` §3/§4.1/§9 WP1、E-20260813-012；沿用 schema v29，无 catalog 状态扩张或底表旁路 |
+| F-318 M6-R Forecast Engine | P0 | 已完成 | F-317、schema v29 | 纯 Python 七候选共用无泄漏 rolling-origin；数值需求类型、WAPE/Bias/sMAPE/RMSE、baseline 改进阈值、失败隔离和 P50/P80/P95 形成可追溯 champion；`forecast-engine-v2` 在 final-only failure 时按同一 gate 重选并固化尝试/失败。产品配置从唯一 `PRODUCT_FORECAST_HORIZONS=(7,14,30)` 保留任务书输出，可额外增加 planning 所需更长 horizon；读侧以固化 policy 重算 data hash，fact 更正后历史 run 可读但 stale | `src/ecommerce_agent/forecasting/{engine,run_service}.py`、`tests/test_forecasting_{engine,run_service}.py`、E-20260811-006/007/008、E-20260812-001、E-20260813-009/E-20260813-011/E-20260813-013；v1 历史记录仍可读，v2/current contract 为未提交修复 |
+| F-319 M6-R Inventory Planning | P0 | 已完成 | F-303、F-317、F-318、schema v30 | 从固化 forecast 与公开 inventory 投影产生 advisory-only 计划；store+SKU 需求不按仓复制，仓级 quantity 强制 withheld；负净库存、forecast/inbound/快照质量、离散服务档位和 lead/review 风险分层均固化。`required_forecast_days=max(lead+review, maximum_stock_days)` 为单一权威并在配置/run 边界校验；读侧以 48h、库存 hash 与 linked/latest forecast 标 current/stale/superseded，不改历史 plan_quality，superseded plan 不作 latest/risk | `src/ecommerce_agent/forecasting/planning.py`、`src/ecommerce_agent/database.py`、`tests/test_inventory_planning.py`、E-20260812-002/003/004/005/006、E-20260813-009/E-20260813-013；验收 tip `fb707e4` |
+| F-320 M6-R Forecasting API / Agent / Admin | P0 | 已完成 | F-301、F-310、F-317 至 F-319、D-030、D-034、D-035 | 九个管理员 API、两项动态目录只读工具、D20 virtual 场景与预测/库存风险后台完成；GET 与工具对 forecast/plan 回显同一 `evidence-freshness-v1`，旧 forecast/plan 不静默冒充当前；Traffic/Forecast/Plan 工具从固化 evidence 回显同一 `source-provenance-v1`，不以 wrapper 或会话来源猜测 virtual；租户/店铺范围、原子 policy、脏证据领域错误、审计、策略继承/排序、九表只读快照、后台 Decimal 投影和显式运行保持 | `src/ecommerce_agent/forecasting_api.py`、`business/{registry,service}.py`、`forecasting/{run_service,planning}.py`、`simulation.py`、`docs/admin-console.html`、`tests/test_forecasting_wp4.py`、E-20260812-007/008、E-20260813-004/E-20260813-009/E-20260813-010；沿用 schema v30、无新依赖/迁移/关键词路由/自动采购付款或库存调整 |
+| F-321 M6-R Forecast Eval | P0 | 已完成 | F-317 至 F-320、D-035、D-039 | 十类 synthetic demand 与 WP3 库存决策场景经真实 forecast/plan service 运行；独立 oracle 在生产调用后评分，数值 Gate 覆盖 rolling-origin 未来不变性、候选/champion/fallback、WAPE 可比性、signed Bias、P80/P95 覆盖与库存公式；报告审计实际生产字段和 oracle overlap；独立对抗补强零宽区间反证、计划脏证据类型化错误与同戳 policy 稳定决胜 | `evals/forecasting/forecast_eval_v1.json`、`scripts/{forecast_eval_runtime,run_forecast_eval}.py`、`tests/test_forecasting_eval.py`、`docs/works/14-feature-m6r-forecast-eval/{README,GROK_INDEPENDENT_REVIEW}.md`、E-20260813-001/002/003/004；Grok 4.6 xhigh 明确批准后，`03d3b85` 已快进合入并推送 main；不代表服务器 v30、真实数据、长稳或生产放行 |
+| F-322 Traffic Lab 店铺业务日历与 metric 三元身份 | P0 | 已完成 | F-312、F-315、D-037、D-040、schema v32 | 版本化 `(tenant, store)` 业务日历，实验固化 IANA timezone/version，缺配置或 legacy 缺证据 fail closed；Traffic accepted/quarantine 身份为 `(tenant, connector, source_id)`，历史缺 connector 进入 `legacy_unscoped` 且禁止分析；revision-only 与显式身份使用同一 canonical hash，出窗隔离复用 revision 身份；v30 可迁移、旧 hash 可重放、双态冲突拒绝、备份 manifest 精确版本策略保持。Forecast/business 包导出按需加载，避免 eval CLI 循环导入 | `src/ecommerce_agent/business_calendar.py`、`traffic_source_identity.py`、`traffic_lab/{service,analysis,freshness}.py`、`database.py`、`simulation.py`、`forecasting/__init__.py`、`business/__init__.py`、`tests/test_traffic_{lab_business_calendar,metric_identity_v32}.py`、E-20260813-019/020/021/022/023/024/025；已通过 PR #14 合入 main `ee5e443` 并在精确 merge tip 通过全量；开放 PR #10 改号与 PR #11 实际代码集成仍须分别闭合，不代表真实数据/长稳/生产放行 |
+| F-323 M7-R 只读经营数据与 Demo 事实底座 | P0 | 已完成 | F-202、F-208、F-303、F-305 至 F-309、D-041 | 订单/商品/库存/履约物流快照/经营指标/推广/退款/收入报表经字段白名单、脱敏、版本 manifest、逐行隔离和公开领域服务可重放导入；平台 SKU、商家编码和料号可解释映射；字段证据状态为 `actual/manual/demo/missing`，实际来源类型仅为 `actual/manual/demo`，`missing` 不生成导入记录；缺失不转零，默认经营视图不混入 Demo | WP1 公共基建已随 `0b54a24` / `e127c39` 先行合入 `main`；WP2～WP4 经 PR #20 固定 head `ece61e1` 完成独立 WP5，并合入为 merge tip `f6bb47c`。原验收报告、实施方补充报告、第二轮独立 double-check、mutation 红→绿、桌面/390px 证据及 merge-tip 聚焦 `104 passed` / 全量 `1035 passed, 24 warnings` 见 E-20260820-001、G-M7R-WP5-001、G-M7R-ALL-001 和 `docs/works/15-feature-m7r-readonly-data/README.md`。本状态只关闭代码级、本机技术里程碑；仓库仍无经授权真实平台导出，不声称真实平台字段全覆盖、真实经营结论、生产发布/权限/写能力或 M8-R～M10-R 已完成 |
+| F-324 M8-R 销售与售后客服闭环 | P0 | 已规划 | F-104、F-117、F-124 至 F-126、F-306、F-323、D-034、D-041 | 复用 M4 在只读影子模式跑通销售与售后多轮建议回复；批准话术、商品/订单/库存及履约物流快照、来源和新鲜度可追溯，回复只描述截至导出时间的状态，不冒充实时轨迹；缺事实追问/转人工；零平台发送、退款、赔付或订单写动作；独立客服 Eval 通过 | `docs/tasks/M8R_CUSTOMER_SERVICE_LOOP_WORKBENCH.md`；主动营销与真实渠道留待后续 Gate |
+| F-325 M9-R 商品流量与生命周期经营 | P0 | 已规划 | F-304、F-312 至 F-316、F-323、D-037 至 D-041 | 建立保留原始粒度的 Listing/SKU 经营读模型；当前真实导出只展示 SKU 交易/库存、店铺级流量背景和准备度，禁止把店铺流量拆成 SKU；隔离 Demo 以模拟 SKU 流量、revision 和窗口跑通 M5-R 诊断及生命周期建议；存量标题/主图默认保持，建议人工确认且无商品/价格/广告/活动写动作 | `docs/tasks/M9R_PRODUCT_TRAFFIC_LIFECYCLE_WORKBENCH.md`；当前仅规划，Demo 不代表真实店铺流量、平台权重或真实因果 |
+| F-326 M10-R 预测补货与订购单闭环 | P0 | 已规划 | F-303、F-317 至 F-323、D-039、D-041、D-042 | 分层接入预测目标、候选信号、库存/供货约束和料号主数据，复用 M6-R 产生可追溯 forecast/plan；缺供货参数时降级；按料号生成订购单 draft，人工确认并收集/跟踪供应商交期，零采购、付款、ERP、库存或生产工单写动作 | `docs/tasks/M10R_OPERATING_DECISION_WORKBENCH.md`；当前仅规划，演示参数不得冒充真实供货事实 |
+| F-327 M10-R 利润准备度与经营决策台 | P0 | 已规划 | F-307 至 F-309、F-323、F-325、F-326、D-041、D-042 | 按签收确认收入，版本化 canonical ledger 和财务政策覆盖采购、包装/分拣、平台扣点、运费险、坑位/服务、佣金、赠品/公益、广告、物流、退款/入库/整备等域；共用底账分销售利润、经营利润、财务最终净利润，缺必需费用时对应正式层级不可用，Demo 只显示试算标签；财务最终净利润仅授权视图可见，决策台无自动经营动作 | `docs/tasks/M10R_OPERATING_DECISION_WORKBENCH.md`；财务政策仍待实现与验收 |
 
 ## 功能变更历史
 
-- 2026-08-11：补强 F-317 路由与多轮容错。`workspace-router-v3` 明确区分“询问补货/退款等事实”和“要求执行动作”，疑似错误动作计划由模型二次复核，确定性层仍只做权限、参数与写门禁；最近对话同时进入规划和最终整理，提示注入只作不可信数据。新增无关键词商品列表、近期订单列表两个租户隔离只读能力。工具参数被拒后把自然语言原因反馈给模型并阻止同一无效调用循环；已有事实时后续规划或回复模型失败改用安全摘要。真实 DeepSeek 10 类只读/门禁旅程初测 9/10，唯一组合查询在两个工具均成功后因第三次规划不合规失败；修复后同例纠错回归 1/1 且明确 `degraded=true`。扩大专项 74/74，Windows 补 `tzdata` 后原失败点 1/1；全量在 15 分钟边界超时、无最终统计，未写成通过。证据 E-20260811-001。
-- 2026-08-10：新增并完成 F-317 统筹 Agent 极简经营工作台。默认 `/admin` 改为对话主入口，右侧只展示经营态势、待办、可用模块和最近审计；原多模块后台保留在 `/admin/advanced`。统筹模型依据完整问题选择只读/安全生成能力，确定性代码仅做工具、权限、参数与后置条件校验；批量退款、改价、发布等写操作只返回人工确认卡。运营报告和 `publication_allowed=false` 文案草稿已接入但不把内部草稿逐字暴露给用户；SSE 显示 accepted/planning/observing/composing、工具摘要和追踪号。专项、相关回归、页面脚本、真实模型、桌面与 390px 验收通过；全量回归在既定执行时限内未完成，未写成全量通过。
+- 2026-08-20：关闭 F-323 的代码级、本机技术里程碑。WP1 因是 M7-R 与 M8-R～M10-R
+  共用基建而先行合入；WP2～WP4 经 PR #20 head `ece61e1` 完成独立 WP5，并合入 `main`
+  为 `f6bb47c`。缪海南原报告保持原文归档，实施方补充报告只补齐固定对象、WP1～WP4
+  矩阵、mutation 与浏览器证据，不代签；用户转交的第二轮独立 double-check 又复核报告/截图
+  哈希、提交拓扑、命令链和截图内容。精确 merge tip 聚焦 `104 passed`、全量 `1035 passed,
+  24 warnings`，静态与账本门禁通过。真实平台字段/数据、真实经营结论和生产放行继续阻塞。
+  见 E-20260820-001、G-M7R-WP5-001、G-M7R-ALL-001。
+- 2026-08-19：收口 M7-R WP4 独立复验反馈。用户转交的报告记录聚焦/全量与候选声称一致、
+  47/47 门禁外探针通过，仅留纯空白 `store_id` 返回 200 的非阻断 nit。开发方在原实现上先
+  复现 `1 failed`，再让六个 readonly-data GET 共用单一 Query 约束并统一返回 422；当前候选
+  `fe828a0` 聚焦 `10 passed`、关联 `109 passed`、全量 `1035 passed, 24 warnings`。无 schema、
+  依赖、页面、Demo、Agent/模型或平台动作变化；正式 WP5 和生产边界不变。见
+  E-20260819-002。
+- 2026-08-19：M7-R WP4 数据准备度 API、只读工作台与端到端 Demo 形成开发候选
+  `7d8bf47`。八域投影复用 WP1～WP3 权威证据，页面与 API 共享
+  `readonly-readiness-v1`；四项供应/成本缺口保持 evidence-driven，缺失不转零。管理员页面
+  默认 operational 只读，显式 Demo 经公开服务装载并在顺序/并发重放下保持事实幂等，写操作
+  留审计。聚焦 `9 passed`、关联 `108 passed`、全量 `1034 passed, 24 warnings`；桌面/390px
+  和 console 门禁通过。沿用 schema v35、无新依赖、Agent/语义路由或平台写动作；正式 WP5、
+  真实平台样本、真实经营结论与生产放行不在本结论内。见 E-20260819-001。
+- 2026-08-18：M7-R WP3 商品身份与对账形成开发候选 `6f0b116`。schema v35 additive
+  新增 canonical 商品、映射事件、对账 run 和逐行明细四表；人工确认、显式改判和撤销均
+  只追加并带乐观版本，标题/商家编码只产生候选而不自动绑定。每个输入行固化为 matched /
+  ambiguous / unmapped / rejected 之一，重放由输入、策略和映射快照稳定决定；WP2 领域来源
+  经 WP1 manifest 区分 operational/demo。红灯覆盖缺实现、审计证据列和 Demo 混入，聚焦
+  `17 passed`、全量 `1025 passed, 24 warnings`。无新依赖、HTTP、Agent、语义路由或平台
+  写动作；真实平台样本、WP4、正式 WP5 与生产放行不在本结论内。见 E-20260818-002。
+- 2026-08-18：M7-R WP2 `generic-cn-v1` 报表适配与规范化写入形成开发候选
+  `a5d02ed`。商品、库存、订单行、履约、经营日指标、推广日指标、退款和结算复用 WP1
+  manifest/evidence 及现有领域公开服务；每个适配器覆盖正常、缺字段、非法类型、重复、
+  乱序和跨店。初始缺实现收集退出 2，订单子事实覆盖、Excel 日期和 Demo 回执三项先红后绿；
+  聚焦 `77 passed`、全量 `1008 passed, 24 warnings`。无 schema、依赖、HTTP、Agent 或平台
+  写动作变化；真实平台样本、WP3～WP5 和正式 WP5 不在本结论内。见 E-20260818-001。
+- 2026-08-17：M7-R WP1 功能提交 `0b54a24` 与 D-046/v34 文档提交 `e127c39` 已快进推送
+  `origin/main`。隔离 main worktree 全量 `950 passed`，compileall、责任矩阵、迁移唯一性、
+  whitespace 和账本校验通过；WP1 仍是开发候选，不替代正式 WP5、真实数据或生产 Gate。
+  见 E-20260817-007。
+- 2026-08-17：按 D-046 恢复 M10-R 单一开发负责人。WP1～WP4 全部由缪海南承担，WP5
+  仍由未参与开发的胡磊独立验收；D-044/D-045 中 M10-R 的人员派工被取代。M7-R、M8-R、
+  M9-R 分工、M7 分阶段解锁、费用粒度和 F-326/F-327 产品边界不变；本次仅调整责任，
+  不表示 M10-R 已开始、实现或验收。
+- 2026-08-17：关闭此前与 WP1 隔离的七项 M4/知识库失败及 skip/xfail 测试欠账，全量达到
+  `950 passed`。修复限于会话错误码/历史元数据/游标兼容和三项既有测试契约；未放宽
+  租户修改全局知识的权限，未增加关键词语义路由，未改变 schema、依赖或 WP1 冻结范围。
+  该全绿基线可供后续工作包开发，但不代表 WP2～WP5 或正式 M7-R 验收；见
+  E-20260817-005。
+- 2026-08-17：根据 M7-R WP1 独立技术复验反馈完成非阻断收口。字段白名单后的字符串值
+  继续经过值级 PII 检测，手机号（含空格/连字符）、身份证/银行卡、邮箱以及带标签的
+  姓名、地址、邮编不得进入标准化、模型、评测或日志投影；固有敏感字段名补齐证件、
+  邮箱、邮编、护照和银行卡。manifest 输入不再接受调用方自报三类质量计数，改由 WP2
+  解析器提供 `parsed_rows`，WP1 按唯一且范围合法的 `row_issues` 派生 accepted /
+  quarantined / rejected。schema 仍为 v34；见 E-20260817-004。
+- 2026-08-17：F-323 从“已规划”进入“进行中”。M7-R WP1 已形成开发自测候选：统一
+  `actual/manual/demo` 来源三类与 `actual/manual/demo/missing` 证据四态，冻结字段白名单、
+  隐私过滤、受控原始文件引用、schema fingerprint、manifest、逐行隔离、D-014 版本语义、
+  operational 默认排除 Demo 及 `missing` 不生成导入记录/不冒充数值零；字段证据按不可变
+  追加顺序决定当前态，仅当前载荷重放幂等，状态回环可追加，且证据 `data_as_of` 不得晚于
+  关联 manifest；schema v34 additive 增加三张只读导入证据表。该契约可供 WP2 与
+  M8-R～M10-R 开始适配骨架，但仍等待 M7-R WP5 独立复验；平台字段白名单、真实数据域
+  导入、身份映射和后续业务闭环不在 WP1 范围。初始证据见 E-20260817-003，独立反馈
+  收口见 E-20260817-004。
+- 2026-08-17：按 D-045 收敛当前派工。闫睿涵仅开发 M7-R WP1～WP4 与 M10-R WP1/WP4；
+  M8-R WP1～WP4 改由谢良璇开发，因验收独立性要求，M8-R WP5 改由缪海南承担。M9-R
+  和 M10-R 其余分工、M7-R 分阶段解锁及 D-044 的产品修订不变。F-323～F-327 仍为
+  “已规划”，不代表开发已经开始；其中 M10-R 人员派工后来由 D-046 取代。
+- 2026-08-17：按 D-044 修订 F-323～F-327 的实施责任与依赖门。M7-R WP1～WP4 改由
+  闫睿涵承担，并以 WP1 契约、WP2 数据域、WP3 身份映射逐级解锁下游；M10-R WP1/WP4
+  由闫睿涵、WP2/WP3 由缪海南承担。各 M 的 WP5 仍由未参与该 M 开发的人独立验收。
+  同步补充现有导出的费用来源/粒度线索，以及客户资产、履约异常、财务报表和经营简报等
+  暂缓入口。其 M8-R 当前派工后来由 D-045 取代；F-323～F-327 状态仍为“已规划”，
+  不代表实现、真实数据确认或验收；其中 M10-R 人员派工后来由 D-046 取代。
+- 2026-08-14：按 D-043 重排 M7-R～M10-R 责任矩阵。每个 M 的 WP1～WP4 由一名负责人
+  完整开发：谢良璇/M7-R、闫睿涵/M8-R、胡磊/M9-R、缪海南/M10-R；WP5 分别由缪海南、
+  谢良璇、闫睿涵、胡磊交叉独立验收。验收人不得参与该 M 的功能实现，失败必须退回开发
+  负责人修复后复验。该历史派工于 2026-08-17 被 D-044 部分取代；F-323～F-327 仍为
+  “已规划”。
+- 2026-08-14：按项目负责人确认修订 F-323/F-325/F-327。D-041 分离证据四态与来源三类；
+  M9-R 用隔离模拟 SKU 流量和 revision/时窗跑通 Demo，真实导出保留店铺级流量粒度并
+  阻断 SKU 结论；M10-R 按签收确认收入，利润分销售/经营/财务最终三层并补齐杨总模板
+  费用域，财务最终净利润仅授权且完整时展示；履约和订购单运输状态均按快照/人工证据。
+  本次仍只更新规划，不把 F-323 至 F-327 标记为实现或完成。
+- 2026-08-14：新增并规划 F-323 至 F-327，将后续产品路线拆为 M7-R 只读数据底座、M8-R 销售/售后客服、M9-R 商品流量/生命周期和 M10-R 预测补货/订购单/利润决策；明确千牛只看不动、来源四态、缺失不补零、订购单人工确认、正式净利润完整度 Gate 和纯电商非生产边界。当前仅完成任务书与分工，不代表功能开发、真实渠道或生产放行。
+- 2026-08-14：M3 知识库 PR #10 合入 main `1906365`（schema v33）。知识图谱/Wiki API、knowledge_key active 唯一索引、retrieval_logs 与多租户隔离回归进入 main。开放 PR #11 仍占用 v31；合入时不得覆盖已在 main 的 v32/v33，扫描 `MERGE-GATE PR-11`。见 E-20260814-001。
+- 2026-08-13：F-322 经 PR #14 合入 main `ee5e443`。精确 merge tip 的日历/身份/迁移/灾备 `51 passed`、全量 `770 passed, 1 xfailed`，静态与台账门禁通过；PR #11 已收到继续使用 v31 并保留 v31/v32 的提醒。PR #10 v33 改号和 PR #11 完成后的实际集成仍待各自闭合，见 E-20260813-025。
+- 2026-08-13：按指定顺序将 docs-only PR #13 以 `60c8052` 合入 main，使 v31 workspace 占号先进入权威表；F-322 再以本地 merge `76c2c85` 保留 v32，表中下一空闲为 v33。日历/身份/迁移/灾备 `51 passed`、全量 `770 passed, 1 xfailed`，静态与台账门禁通过。main 此时只有 v31 占号通知、没有 PR #11 运行迁移；PR #10 改号及 E-023 的实际 v31/v32 页面整合仍待闭合。见 E-20260813-024。
+- 2026-08-13：刷新全部远端与 origin PR refs 后，确认 `origin/main=dbf2027` 未前移、F-322 对 main 合并干净且 v32 仅本分支占用；同时发现开放 PR #10 与 #11 分别定义不同用途的 `_apply_v31`。PR #11 + F-322 临时合成按规则保留 v31/v32，交叉 `62 passed`；全量 `805 passed, 1 xfailed, 2 failed`，两项均定位为 admin 页面测试整合，临时对齐断言后 `2 passed`，但未写回分支或冒充合成全量通过。见 E-20260813-023。
+- 2026-08-13：F-322 本地合入前全量 `770 passed, 1 xfailed`，compileall、JS、迁移/导出结构与台账校验通过。提交差异级 whitespace 门补抓 3 处并已在工作树修正。GitHub TLS/API 不可达，当前只验证缓存 main/refs；远端刷新、v31/v32 合并复核与空白修正提交仍是推送/PR 前条件。见 E-20260813-022；不扩张为真实数据、长稳或生产放行。
+- 2026-08-13：对本机 F-322 稳定点独立复跑。首次 `PYTHONPATH=src` 复跑暴露 forecast eval CLI 循环导入（`1 failed / 134 passed`）；按需导出 `DemandFactService` 与 `OperationsService` 后，规定 14 文件加 provenance `135 passed`，日历+身份+迁移/灾备 `51 passed`，静态检查退出 0，见 E-20260813-021。未跑仓库全量。
+- 2026-08-13：F-322 修复轮独立二审覆盖当时 48 个未提交文件，结论为 `0 bug / 0 suggestion / 0 nit`，上一轮两项必修关闭且无新 open issue。审查未独立复跑测试；运行复跑见 E-20260813-021。不扩张为全量、真实数据、长稳或生产放行。
+- 2026-08-13：F-322 审查发现 E-20260813-018 未覆盖 revision-only metric 写入的两个缺陷；先以两条回归得到精确红态，再让出窗隔离复用 revision 解析出的身份，并在 D-014 哈希前补全 revision 身份。修复后同戳 omit/explicit 重放与 quarantine→accepted 提升幂等，v30 旧 hash 仍可重放；新鲜证据见 E-20260813-019。未运行仓库全量或生产 Gate。
+- 2026-08-13：F-322 在未提交 worktree 完成首轮实现。schema v32 同一迁移先建立店铺业务日历与 nullable experiment 快照，再重建 Traffic accepted/quarantine 三元身份；历史 quarantine 缺 connector 明确进入 `legacy_unscoped`。Switchback 日历与 D19 使用 fixture 店铺证据，禁止时区猜测；迁移和灾备策略同步。首轮证据 E-20260813-018 后由审查发现 metric revision-only 缺口，最终状态以 E-20260813-019 为准。
+- 2026-08-13：产品裁定 F-322 并锁定 schema v32。Switchback 采用版本化店铺业务日历且缺配置 fail closed（D-040）；D-037 身份键改为 `(tenant, connector, source_id)`，历史缺 connector 进 `legacy_unscoped`。origin PR #11 已占用 v31，本工作不得写 `_apply_v31`。执行说明见 `docs/tasks/M5R_TRAFFIC_LAB_V32_CODEX_HANDOFF.md`。功能状态为已规划，无运行代码或迁移。
+- 2026-08-13：完成 switchback business-calendar 与 D-037 source identity 两项只读契约调查，未擅自改变产品语义。前者用跨上海午夜的双向反例证明 UTC 与本地日历会给出相反 Gate，但项目没有持久化、版本化的 tenant/store timezone 权威源；后者证明 Connector SDK 不保证租户内 source ID 全局唯一，当前 Traffic `(tenant,source)` 会让同版本跨 connector 冲突、较新版本覆盖。分别见 E-20260813-014/E-20260813-015；同日稍后产品已按 A/A 裁定，见上条与 F-322。调查当时无 schema、D-037、CONTRIBUTING 或运行行为变化。
+- 2026-08-13：对 E-20260813-005 至 E-20260813-013 的九项门禁外修复运行用户规定的 14 文件终检，`133 passed`（48.49 秒），新增 provenance 契约另为 `2 passed`；compileall、whitespace、管理员控制台 JS syntax 与台账校验通过，见 E-20260813-016。该结论不包含第 10 项、D-037 决策、仓库全量、真实数据、长稳或生产放行。
+- 2026-08-13：修复 F-318/F-319/F-320 短 horizon 与旧 plan 冒充 current。旧态 PUT/tool 两条为 `2 failed`。产品 7/14/30 horizons 与 planning required days 各自单点定义；pair 在配置事务前及 POST run 前联合校验，legacy 不兼容 pair 也不落 forecast；30+30 需显式 60 horizon。新 forecast 无 plan 时 GET 404，工具显式 current-not-found + current run ref，不回旧 plan；历史 plan 按 ID 标 superseded。定点/反例 `4 passed`、相邻 `83 passed`，compileall/whitespace 通过；见 E-20260813-013。无 schema、依赖、历史删除或自动动作变化。
+- 2026-08-13：修复 F-317 store-wide rebuild 漏掉无订单库存 SKU。两条旧态回归为 `2 failed` / `facts_written=0`。新增 `demand-sku-universe-v1`，只从当前调用已取得的公开 window orders 与 tenant/store inventory balances 取并集；显式 SKU 不扩张。成员来源/count/digest 进入响应，摘要进入 HTTP audit。完整覆盖写真实零并支持 cold-start forecast，覆盖缺失保留 null/no-observed 拒绝；order-only/inventory-only、跨店/租户反例通过。定点 `2 passed`、相邻 `39 passed`，compileall/whitespace 通过；见 E-20260813-012。无 schema、依赖、catalog 状态语义或自动动作变化。
+- 2026-08-13：修复 F-318 champion final forecast 无回退。指定周期序列末值缺失的三条旧态回归为 `3 failed`；`seasonal_naive_7` 回测 WAPE=0 但 final 抛错。`forecast-engine-v2` 以单一 `forecast-final-selection-v1` 逐次重用原 ranking/baseline gate，失败模型只退出 final selection；本例安全回到 rolling_mean，attempt/failure 进入 ranking、champion reason 和 anomaly，全部政策可用候选失败才显式中止。定点 `3 passed`、相邻 `60 passed`，compileall/whitespace 通过；见 E-20260813-011。无 schema、依赖、门禁放宽或自动动作变化。
+- 2026-08-13：修复 F-315/F-317 至 F-320 模型可见虚拟来源丢失。D19/D20 两条红测在旧实现为 `2 failed`，wrapper 虽为 virtual，三个 ToolResult 无 source_type/virtual。新增单一 `source-provenance-v1`，按创建时 ConnectorRegistry capability 冻结并贯穿 Traffic analysis、Demand fact dataset、Forecast run、Plan；工具顶层只投影 canonical evidence。legacy/unregistered 明确 unknown，mixed 不冒充 virtual，畸形证据拒绝；场景直接门禁 tool_output。定点 `4 passed`、相邻 `78 passed`，compileall/whitespace 通过；见 E-20260813-010。无 schema、依赖、隐藏生成策略、自动动作或生产权限变化。
+- 2026-08-13：统一修复 F-315/F-318/F-319/F-320 最新证据 freshness。Traffic metric、Demand fact 更正和 plan 49h 的四条独立红命令在旧实现均为 `1 failed`。新增单一 `evidence-freshness-v1` 读侧 envelope；Traffic 复用 input snapshot comparer，Forecast 以固化 policy 重算当前 fact hash，Plan 比较 age/库存 hash/forecast。历史 effect/points/plan_quality/DB row 不变，非当前仅投影 effective degraded；superseded plan 历史可查但 latest/risk 不复活。GET 与三个模型工具同投影；核心 `63 passed`、规定相关子集 `112 passed`，compileall/whitespace 通过；见 E-20260813-009。无 schema、依赖、历史重算或自动动作变化。
+- 2026-08-13：修复 F-316 Traffic Agent 工具 store scope 缺口。同租户同 SKU 两店红测在旧实现为 `1 failed`，空 trusted/argument store 未被拒绝且可跨店聚合。仅将 `get_listing_traffic_insights` 注册切到 forecasting 已有 required-store policy，不改变 catalog 搜索/事实工具或管理员 API 的可选聚合语义。无 scope、显式、trusted、冲突与多店反例全部通过；定点 `1 passed`、Traffic/forecast/catalog 相邻 `44 passed`，compileall/whitespace 通过；见 E-20260813-008。无 schema、依赖、统计、路由或自动动作变化。
+- 2026-08-13：修复 F-315/F-316 Traffic AI interpreter 产品组装断链。真实 `AgentService(model_enabled=true)` 红测在旧实现为 `1 failed`，模型网关虽存在但 Traffic interpreter 为 null、调用数为 0。新增固定 `traffic-analysis-explain-v1` 适配器复用共享 `ModelGateway.generate_json`，仅在 enabled 时经 `OperationsService` 注入；模型只解释固化证据、提出机制假设与单变量建议。正常元数据固化，effect/gate 等越权字段触发整份 schema 拒绝，异常/超时/禁用显式降级；所有 code-owned facts 保持不变。分析 `18 passed`、Traffic/API/模块相邻 `27 passed`，compileall/whitespace 通过；见 E-20260813-007。无 schema、依赖、关键词路由、统计 Gate、自动动作或生产权限变化，未运行真实模型。
+- 2026-08-13：修复 F-316 D19 假绿。新增门禁在旧实现稳定得到 `1 failed`，证明 wrapper passed 时实际分析仍因缺 A/A、控制变量不全、同时变更标题/图片及 switchback 分配不足而 blocked。D19 现仅用公开领域服务先构造并通过 clean A/A，再运行两天交叉平衡的八个 active 窗口、逐次 washout、完整控制变量且只改变标题的 switchback；场景与回归都必须得到 `quality_gate=passed`、issues 空、A/A gate passed 和 `positive_effect`。定点、初次+幂等重放、Traffic 相邻共 `1 + 1 + 26 passed`，compileall/whitespace 通过；见 E-20260813-006。未放宽分析门禁，无 schema、依赖、真实平台因果/权重或生产权限变化。
+- 2026-08-13：修复 F-316 公开实验生命周期断链。旧实现新增 HTTP/后台门禁稳定得到 `2 failed`：迁移 URL 为框架 404、控制台缺少状态迁移控件。新增公开 `POST /v1/traffic-lab/experiments/{id}/transition`，请求必须携带 `expected_version`，复用领域 `_TRANSITIONS`、租户查询、`ended_at` 校验和版本冲突，不新增第二状态机；GET 从同一权威表派生 `allowed_transitions` 供后台渲染，成功迁移记录 actor/subject/expected/result version/ended_at，失败不写成功审计。公开 clean A/A 经八个 bucket、两段实际窗口和完整控制变量得到 `quality_gate=passed` / `no_detectable_effect`。定点 3 项、Traffic/API/后台相邻 50 项、compileall、JS syntax、whitespace 与台账校验通过；见 E-20260813-005。无 schema、依赖、自动发布/改图/投放、真实平台因果或生产权限变化。
+- 2026-08-13：持久记录确认原独立裁判为 Grok 4.6 build / xhigh；同一会话第三轮完成精确整链合入审阅、独立全量 `730 passed, 1 xfailed`、Eval、合并模拟与新增 probe/mutation，并明确批准 `03d3b85` 从 `4065b12` 快进。Codex 合入后独立全量 `730 passed, 1 xfailed`（300.74 秒）并推送 main；WP3/WP4/WP5 明确工作分支经祖先校验后清理。F-317 至 F-321 现为代码级 main 状态，生产 Gate 仍不豁免，见 E-20260813-004。
+- 2026-08-13：F-321 与完整 M6-R WP1–WP5 通过单一长会话 Grok 独立对抗复验。首轮五项 mutation 后发现计划脏 JSON 500、预测 policy 同戳不确定和零宽覆盖假阳性；修复均先红后绿，二轮又以错误结构 JSON、双索引扫描、零宽双向 probe 和新 sharpness mutation 独立复验。最终聚焦 `54 passed`、全量 `730 passed, 1 xfailed`；结论仅为代码级本机候选，可与未合入 main 的 WP4 整链进入合入评审，见 E-20260813-002。
+- 2026-08-13：F-321（M6-R WP5）完成开发者本机候选。十类序列、库存数值 oracle、未来扰动、baseline fallback、WAPE/Bias/区间覆盖和 D-039 ground-truth 字段审计进入可复跑 CLI；四项实际 mutation 均命中，WP1–WP5 聚焦 `58 passed`、全量 `727 passed, 1 xfailed`。无依赖、迁移、API、路由、拓扑或自动动作变化；完整 M6-R Grok 独立评审仍待执行，见 E-20260813-001。
+- 2026-08-12：F-320（M6-R WP4）经两轮 Grok 对抗复审与两轮修复后完成本机独立验收。最终 tip `0c283de` 关闭首轮 P1/P2 与二轮脏证据 500、同戳 policy、快照漏表；独立聚焦 `45 passed`、全量 `722 passed, 1 xfailed`，四项 mutation 和额外跨租户/部分成功读面探针通过。功能标记已完成并可进入合入评审，但尚未合入 main；见 E-20260812-008。
+- 2026-08-12：F-320（M6-R WP4）完成开发者本机候选并进入 Grok 独立对抗复审。九个 API、两项只读工具、D20、显式运行后台和完整证据链已落地；聚焦 `40 passed`，全量 `713 passed, 1 xfailed`。工具 UPDATE、移除 D20、历史 risk 复活、去 tenant 条件四项 mutation 均如期失败并还原；详情见 E-20260812-007。
+- 2026-08-12：F-319（M6-R WP3）验收 tip `fb707e4` 以 `--ff-only` 完整合入 main；v30 占号同步关闭，合入后证据见 E-20260812-006。服务器升级、WP4 展示契约、真实数据与生产 Gate 不豁免。
+- 2026-08-12：F-319（M6-R WP3）对抗修复 tip `df1301a` 完成独立复验（E-20260812-005）。负可用、仓级 qty、risk 分层、plan_quality 与 service-level 三档均复测通过；全量 `705 passed, 1 xfailed`。尚未合入 main。
+- 2026-08-12：F-319 对抗修复候选完成。根据 E-003 后续领域复审，修复负 available、仓级 qty 误用、风险恒 critical，并补 plan quality、inbound day-0 假设、快照脏度、离散 service level 和类型化错误；旧实现新增门禁 `12 failed, 3 passed`，三项 P1 mutation 如期失败，修复后 WP3 15 项、聚焦 69 项、全量 `705 passed, 1 xfailed`。独立复验见 E-20260812-005。
+- 2026-08-12：F-319（M6-R WP3）完成独立验收。验收人在 tip `58d41d2` 复核 v30 schema、确定性补货与边界，独立聚焦 `60 passed`、全量 `696 passed, 1 xfailed`（273.71 秒），三项 mutation 复验失败后还原；结论见 E-20260812-003。对抗复审后其“无保留可信”外推由 E-004/E-005 取代。
+- 2026-08-12：F-319（M6-R WP3）完成开发者本机候选。schema v30 additive 新增不可变 planning policy/plan；确定性计划按公开 forecast/inventory 读侧固化分位需求、库存快照、MOQ/倍数/上限顺序、缺货日期与过量风险，多仓 demand copy count 固定为 1，action mode 为 advisory-only。聚焦 `60 passed`，全量 `696 passed, 1 xfailed`；三项算法/只读 mutation 均按预期失败后还原。无依赖/API/Agent/路由/available 或采购付款动作，独立验收见 E-20260812-003。
+- 2026-08-12：F-318（M6-R WP2）在双独立验收后快进合入 main，七条开发/证据提交完整保留；v29 占号表同步为 WP1–WP2 已合并。合入后聚焦 `39 passed`、全量 `690 passed, 1 xfailed`（253.33 秒），无 schema、依赖、API、Agent、路由、available 或自动动作变化，见 E-20260812-001。
+- 2026-08-11：F-318（M6-R WP2）完成第二份独立验收并以 `9c2ebe4` 关闭 E-007 的输入序列测试缝隙。公开 run 路径现在断言缺日/明确缺货对应 Engine 序列值为 `None`、未知库存仍保留观测需求；保留 anomaly 但改写为 0 的 mutation 如期失败。补强后聚焦 `39 passed`、全量 `690 passed, 1 xfailed`（246.22 秒），无生产代码、schema、依赖、API、Agent、路由或 available 变化，见 E-20260811-008。
+- 2026-08-11：F-318（M6-R WP2）完成独立验收。验收人在 tip `b5ab2fb` 复核堆叠父链与边界，独立聚焦 `39 passed`、全量 `690 passed, 1 xfailed`（220.75 秒），并复跑未来泄漏、baseline Gate、区间单调、租户隔离、策略漂移与质量 anomaly 等 mutation；结论见 E-20260811-007。仍未合入 main，WP3–WP5 与生产 Gate 不豁免。
+- 2026-08-11：完成 F-318（M6-R WP2）开发者本机代码级候选。`forecast-v1` / `forecast-engine-v1` 以纯 Python 运行七种候选，所有模型共享按时间推进的 origins；新模型仅在同窗指标达到 2% 相对改进时替换最佳 baseline，零需求 WAPE/Bias 明确不可比并改用 RMSE。缺日与明确缺货保留日历位置但不冒充零，未知库存进入降级 anomaly；策略阈值、候选排名、逐窗 actual/forecast/metrics/failure、30 日 P50/P80/P95 与 7/14/30 合计固化进既有 schema v29。算法/持久化/迁移聚焦 `39 passed`，全量 `690 passed, 1 xfailed`；未来泄漏、强选 challenger、区间交换、缺策略、缺货误入训练、跨租户、失败证据丢失、同版本阈值漂移与裸错误九类反证均按预期失败后还原。无新依赖、迁移、API、Agent、路由、available 登记或自动动作；独立验收见 E-20260811-007。
 - 2026-08-10：完成 F-316（M5-R WP5）本机代码级候选。管理员 API 覆盖 asset/revision/metrics/experiment/window 的受控录入、显式 analyze 与固化洞察读取；`get_listing_traffic_insights` 经动态目录由模型选择，只读取 `traffic_analysis_runs`，输出明确 `statistics_recomputed=false` / `platform_weight_claim=false`。`traffic_lab` 成为第 11 个 available 模块，fixture 顶层预留 `D19: M5-R-WP5`，D19 经公开 sync/domain 服务写入显式 virtual 数据后读取同一份固化分析，D-030 覆盖由执行结果派生。控制台展示 control/treatment、窗口、样本、uplift、区间、lag、污染和反证，GET 不会运行分析。独立 8 场景 Eval 按数值/结构化 fields 覆盖六类机制并验证无影响，分析/ground truth 轨迹零重叠。读工具写入、移除 D19、移除方向期望三项反证均按预期失败后还原；全量 `668 passed, 1 xfailed`、compileall/whitespace 通过。无新迁移、依赖、路由、拓扑或自动动作，见 E-20260810-007。
 - 2026-08-10：补强 F-315 黑盒 Eval 的 ground-truth 隔离证据。runner 将分析阶段与 oracle 评分阶段拆开，分析阶段只接收 `scenario_id/scenario_input`，底层引擎实际调用只含 `tenant_id/experiment_id`；报告新增由真实调用轨迹派生的 `ground_truth_boundary`，原 `analysis_imported_ground_truth` 改为审计结果而非硬编码。旧实现先因缺少结构化边界证据红灯；对抗 fixture 把 oracle `conclusion` 注入分析输入后，报告会以字段重叠判 `passed=false`。干净 fixture 仍为 4/4，聚焦 16、Traffic 相关 46、工作区全量 `658 passed, 1 xfailed`，见 E-20260810-006。无 analysis policy/code、数据库 schema、依赖、HTTP API、模块 available 或生产权限变化。
 - 2026-08-10：E-20260810-005 修复 F-311 的 D16 持久数据验收。D16 虽声明 `2026-07-10` 至 `2026-07-16`，旧调用却没有把日期传给分析报表，因而将同一数据集内 7 月 5 日的表单记录一并统计并在 `record_count == 6` 处失败。fixture 改用结构化 `start_date/end_date`，验收函数将其直接传入 `OpsReportQuery`；范围外记录继续保留，只从本次报告排除。单项回归先稳定红态、修复后 `1 passed`；当前持久库只执行 D16 本身亦通过，得到 6 条记录、销售额 `44800.00` 和 3 条候选文案。依用户要求未运行全量或其他场景；无新依赖、schema、迁移、数据清理、发布权限或 D-034 语义路由变化。

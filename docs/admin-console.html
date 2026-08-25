@@ -300,6 +300,8 @@
         <button class="active" data-view="overview">经营总览</button>
         <button data-view="service">智能客服</button>
         <button data-view="commerce">商品库存</button>
+        <button data-view="readonly-data">数据准备度</button>
+        <button data-view="forecasting">需求预测</button>
         <button data-view="orders">订单售后</button>
         <button data-view="competitive">竞品分析</button>
         <button data-view="ops">运营辅助</button>
@@ -307,6 +309,7 @@
         <button data-view="marketing">营销投放</button>
         <button data-view="finance">利润对账</button>
         <button data-view="knowledge">知识与 SOP</button>
+        <button data-view="wiki">知识库</button>
         <button data-view="quality">质检 VOC</button>
         <button data-view="evaluations">客服评测</button>
         <button data-view="simulation">场景验收</button>
@@ -422,6 +425,52 @@
           <div class="grid kpis" id="commerceKpis"></div>
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>商品事实</h3><span class="muted" id="catalogAsOf"></span></div><div class="table-wrap"><table><thead><tr><th>SKU</th><th>商品</th><th>店铺</th><th>售价</th><th>状态</th><th>版本</th><th>数据时间</th></tr></thead><tbody id="catalogRows"></tbody></table></div></article>
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>库存风险</h3></div><div class="table-wrap"><table><thead><tr><th>SKU</th><th>仓库</th><th>可售</th><th>覆盖天数</th><th>风险</th><th>建议补货</th><th>数据时间</th></tr></thead><tbody id="inventoryRows"></tbody></table></div></article>
+        </section>
+
+        <section class="view" id="view-readonly-data">
+          <div class="section-head">
+            <div><h2>只读数据准备度</h2><p>统一查看来源、覆盖、水位、质量、商品映射与明确缺口</p></div>
+            <div class="toolbar">
+              <input class="input" id="readonlyStore" value="readonly-demo-store" placeholder="店铺 ID" aria-label="准备度店铺 ID">
+              <select class="input" id="readonlyScope" aria-label="准备度数据范围"><option value="operational" selected>运营数据</option><option value="demo">Demo 数据</option><option value="all">全部数据</option></select>
+              <button class="button" id="loadReadonlyReadiness">只读查询</button>
+              <button class="button primary" id="loadReadonlyDemo">显式装载安全 Demo</button>
+            </div>
+          </div>
+          <div class="notice" id="readonlyBoundary">打开页面和执行查询只读取固化证据；只有点击“显式装载安全 Demo”才会写入本地隔离 Demo 数据，不调用模型、不连接平台、不执行平台写入。</div>
+          <div class="grid kpis" id="readonlySummary" style="margin:14px 0"></div>
+          <article class="panel">
+            <div class="panel-head"><h3>八类数据域准备度</h3><span class="muted" id="readonlyPolicyMeta">等待查询</span></div>
+            <div class="table-wrap"><table><thead><tr><th>数据域 / 报表</th><th>来源</th><th>覆盖 / 水位</th><th>时效</th><th>质量</th><th>映射</th><th>manifest 追溯</th></tr></thead><tbody id="readonlyDomainRows"></tbody></table></div>
+          </article>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel"><div class="panel-head"><h3>明确数据缺口</h3><span class="muted">页面与 API 同一投影</span></div><div class="table-wrap"><table><thead><tr><th>缺口</th><th>证据状态</th><th>影响 / 原因</th></tr></thead><tbody id="readonlyGapRows"></tbody></table></div></article>
+            <article class="panel"><div class="panel-head"><h3>商品身份对账</h3><span class="muted" id="readonlyIdentityMeta">尚未运行</span></div><div class="table-wrap"><table><thead><tr><th>SKU / 连接器</th><th>映射</th><th>来源 / 版本</th><th>决策证据</th></tr></thead><tbody id="readonlyMappingRows"></tbody></table></div></article>
+          </div>
+          <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>导入 manifest</h3><span class="muted">每个数字均回链 import_id</span></div><div class="table-wrap"><table><thead><tr><th>来源</th><th>报表 / 周期</th><th>数据时间</th><th>质量</th><th>manifest</th></tr></thead><tbody id="readonlyImportRows"></tbody></table></div></article>
+          <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>隔离行明细</h3></div><div class="table-wrap"><table><thead><tr><th>manifest / 行</th><th>处置</th><th>原因</th><th>字段 / 摘要</th></tr></thead><tbody id="readonlyIssueRows"></tbody></table></div></article>
+          <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>字段证据状态</h3><span class="muted">actual / manual / demo / missing</span></div><div class="table-wrap"><table><thead><tr><th>字段</th><th>状态</th><th>数据时间</th><th>原因</th><th>证据</th></tr></thead><tbody id="readonlyEvidenceRows"></tbody></table></div></article>
+        </section>
+
+        <section class="view" id="view-forecasting">
+          <div class="section-head">
+            <div><h2>需求预测与库存风险</h2><p>读取固化需求、区间预测、回测与 advisory 库存计划</p></div>
+            <div class="toolbar"><input class="input" id="forecastStore" value="virtual-shop-001" placeholder="店铺 ID"><input class="input" id="forecastSku" value="YP-SKU-001" placeholder="SKU"><button class="button" id="loadForecastEvidence">查询证据</button><button class="button primary" id="runForecast">显式运行预测</button></div>
+          </div>
+          <div class="notice">页面加载与查询只读取固化证据；预测与库存计划仅在管理员点击“显式运行预测”后生成，不执行采购、付款或库存调整。</div>
+          <div class="grid kpis" id="forecastKpis"></div>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>历史日需求</h3><span class="muted" data-forecast-field="data_quality" id="forecastDemandQuality">尚无数据</span></div>
+            <div class="table-wrap"><table><thead><tr><th data-forecast-field="historical_demand">业务日 / 需求</th><th>订单</th><th>库存截断</th><th>质量标记</th><th>事实版本</th></tr></thead><tbody id="forecastDemandRows"></tbody></table></div>
+          </article>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>逐日预测区间与库存线</h3><span class="muted" id="forecastRunEvidence">尚无固化 run</span></div>
+            <div class="table-wrap"><table><thead><tr><th>预测日</th><th data-forecast-field="forecast_interval">P50 / P80 / P95</th><th data-forecast-field="inventory_line">预测库存线</th><th data-forecast-field="stockout_date">预计缺货日期</th></tr></thead><tbody id="forecastPointRows"></tbody></table></div>
+          </article>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel"><div class="panel-head"><h3 data-forecast-field="backtest">Rolling backtest</h3></div><div class="table-wrap"><table><thead><tr><th>模型 / Origin</th><th>训练截止</th><th>预测窗口</th><th>指标 / 失败理由</th></tr></thead><tbody id="forecastBacktestRows"></tbody></table></div></article>
+            <article class="panel"><div class="panel-head"><h3 data-forecast-field="recommended_quantity">库存建议与风险</h3></div><div class="panel-body stack" data-forecast-field="data_quality" id="forecastRiskDetail"><div class="empty">暂无固化库存计划</div></div></article>
+          </div>
         </section>
 
         <section class="view" id="view-orders">
@@ -575,6 +624,60 @@
           <article class="panel" style="margin-top:14px"><div class="panel-head"><h3>SOP 运行与人工恢复</h3><span class="muted">审批、不确定态核对和补偿均使用乐观锁</span></div><div class="table-wrap"><table><thead><tr><th>流程</th><th>运行状态</th><th>当前步骤</th><th>尝试</th><th>错误</th><th>操作</th></tr></thead><tbody id="sopRunRows"></tbody></table></div></article>
         </section>
 
+        <section class="view" id="view-wiki">
+          <div class="section-head"><div><h2>知识库</h2><p>词条浏览、演化历史与搜索（M3 交付物接前端）</p></div><div class="toolbar"><input class="input" id="wikiSearch" placeholder="搜索知识（如：保修/退货）"><button class="button primary" id="wikiSearchBtn">搜索</button><button class="button" id="refreshWiki">刷新</button></div></div>
+          <div class="grid kpis" id="wikiKpis"></div>
+          <div class="grid two" style="margin-top:14px">
+            <article class="panel">
+              <div class="panel-head"><h3>词条导航</h3><span class="muted">按类型浏览</span></div>
+              <div class="panel-body stack" id="wikiNav"></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><h3 id="wikiListTitle">全部词条</h3><span class="muted" id="wikiListMeta"></span></div>
+              <div class="table-wrap"><table><thead><tr><th>类型</th><th>当前结论</th><th>层级</th><th>状态</th></tr></thead><tbody id="wikiRows"></tbody></table></div>
+              <div class="panel-body" style="display:flex;gap:8px;align-items:center;border-top:1px solid var(--line, #dce1e5)">
+                <button class="button" id="wikiPrevPage">上一页</button>
+                <button class="button" id="wikiNextPage">下一页</button>
+                <span class="muted" id="wikiPageInfo"></span>
+              </div>
+            </article>
+          </div>
+          <article class="panel" style="margin-top:14px" id="wikiDetailPanel">
+            <div class="panel-head"><h3 id="wikiDetailTitle">词条详情</h3><span class="muted" id="wikiDetailMeta"></span></div>
+            <div class="panel-body stack" id="wikiDetail"></div>
+          </article>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>店铺长期记忆</h3><span class="muted">按店铺记录偏好/高频问题/决策（P1-2 接入；检索默认隔离，需显式召回）</span></div>
+            <div class="panel-body stack">
+              <div class="grid two">
+                <div class="stack">
+                  <label class="muted">记录记忆</label>
+                  <input class="input" id="memoryStoreId" placeholder="店铺 ID（如 qinchuan）">
+                  <input class="input" id="memoryFact" placeholder="记忆内容（如：本店退货高峰在周三）">
+                  <select class="input" id="memoryCategory">
+                    <option value="frequent_issue">高频问题</option>
+                    <option value="buyer_preference">买家偏好</option>
+                    <option value="decision_note">决策记录</option>
+                  </select>
+                  <button class="button primary" id="memoryRecordBtn">记录记忆</button>
+                </div>
+                <div class="stack">
+                  <label class="muted">召回记忆</label>
+                  <input class="input" id="memoryQueryStoreId" placeholder="店铺 ID">
+                  <input class="input" id="memoryQuery" placeholder="关键词（空=全部）">
+                  <button class="button" id="memoryRecallBtn">召回</button>
+                  <button class="button" id="memoryRefreshBtn">刷新</button>
+                </div>
+              </div>
+              <div class="table-wrap"><table><thead><tr><th>类别</th><th>记忆内容</th><th>来源</th><th>时间</th><th>操作</th></tr></thead><tbody id="memoryRows"></tbody></table></div>
+            </div>
+          </article>
+          <article class="panel" style="margin-top:14px">
+            <div class="panel-head"><h3>图谱视图</h3><span class="muted">D3 力导向图（静态快照，知识更新后需重跑导出）</span></div>
+            <div class="panel-body"><button class="button" id="wikiOpenGraph">在新标签打开图谱</button><span class="muted" id="wikiGraphHint" style="margin-left:10px"></span></div>
+          </article>
+        </section>
+
         <section class="view" id="view-quality">
           <div class="section-head"><div><h2>质检与 VOC</h2><p>代码化质检、人工复核和问题分布</p></div><div class="toolbar"><select class="input" id="qaConversationType"><option value="agent">Agent 会话</option><option value="channel">渠道会话</option></select><input class="input" id="qaConversationId" placeholder="内部会话 ID"><button class="button primary" id="runQuality">运行质检</button></div></div>
           <div class="grid kpis" id="qualityKpis"></div>
@@ -632,9 +735,10 @@
         <section class="view" id="view-traffic-lab">
           <div class="section-head">
             <div><h2>商品流量实验</h2><p>读取已固化统计证据；仅管理员显式触发分析</p></div>
-            <div class="toolbar"><input class="input" id="trafficStore" value="virtual-shop-001" placeholder="店铺 ID"><input class="input" id="trafficSku" value="YP-SKU-TRAFFIC-001" placeholder="SKU"><input class="input" id="trafficExperiment" placeholder="实验 ID"><button class="button" id="loadTrafficInsights">查询证据</button><button class="button primary" id="analyzeTrafficExperiment" disabled>显式运行分析</button></div>
+            <div class="toolbar"><input class="input" id="trafficStore" value="virtual-shop-001" placeholder="店铺 ID"><input class="input" id="trafficSku" value="YP-SKU-TRAFFIC-001" placeholder="SKU"><input class="input" id="trafficExperiment" placeholder="实验 ID"><button class="button" id="loadTrafficInsights">查询证据</button></div>
           </div>
           <div class="notice">页面加载与查询不会运行分析；分析结果只在点击“显式运行分析”后生成，并保留污染标记与反证。</div>
+          <div class="toolbar" style="margin:14px 0"><select class="input" id="trafficTransitionStatus"><option value="">请先选择实验</option></select><input class="input" id="trafficEndedAt" type="datetime-local" aria-label="实验结束时间" disabled><button class="button" id="transitionTrafficExperiment" disabled>推进实验状态</button><button class="button primary" id="analyzeTrafficExperiment" disabled>显式运行分析</button></div>
           <div class="grid kpis" id="trafficKpis"></div>
           <article class="panel">
             <div class="panel-head"><h3>固化实验分析</h3><span class="muted" id="trafficResultCount">0 项</span></div>
@@ -912,8 +1016,15 @@
       evaluationSuite: null,
       simulationFixture: null,
       simulationReport: null,
+      readonlyProjection: null,
+      readonlyDetails: null,
+      readonlyDemo: null,
       trafficInsights: null,
       trafficExperimentDetail: null,
+      forecastDemand: null,
+      forecastRun: null,
+      forecastPlan: null,
+      forecastRisks: [],
       opsRecords: [],
       opsReport: null,
       opsCopy: null,
@@ -924,7 +1035,7 @@
       agentWorkTimer: null
     };
 
-    const titles = { overview: '经营总览', service: '智能客服', commerce: '商品与库存', orders: '订单与售后', competitive: '竞品分析', ops: '运营辅助', 'traffic-lab': '流量实验', marketing: '营销投放', finance: '利润对账', knowledge: '知识与 SOP', quality: '质检 VOC', evaluations: '客服评测', simulation: '场景验收', channels: '渠道接待', releases: '发布门禁', modules: '功能模块', audit: '审计记录' };
+    const titles = { overview: '经营总览', service: '智能客服', commerce: '商品与库存', 'readonly-data': '数据准备度', forecasting: '需求预测', orders: '订单与售后', competitive: '竞品分析', ops: '运营辅助', 'traffic-lab': '流量实验', marketing: '营销投放', finance: '利润对账', knowledge: '知识与 SOP', quality: '质检 VOC', evaluations: '客服评测', simulation: '场景验收', channels: '渠道接待', releases: '发布门禁', modules: '功能模块', audit: '审计记录' };
     const sourceLabels = { api:'API 会话', channel:'渠道会话', simulation:'虚拟验收', evaluation:'隔离评测' };
     const $ = (id) => document.getElementById(id);
 
@@ -1710,6 +1821,189 @@
       $('competitiveAsOf').textContent = data.data_as_of ? `数据截至 ${formatTime(data.data_as_of)}` : '';
     }
 
+    // ---------- 知识库（M3：词条浏览/搜索/分页/详情 + 店铺长期记忆 + 图谱视图） ----------
+    let wikiPage = 0;           // 当前页码（0 起）
+    const WIKI_PAGE_SIZE = 50;  // 每页 50 条（分页修复：不再一次拉 200 截断）
+    let wikiKindFilter = null;  // 当前类型筛选
+    let memoryStoreFilter = '';
+
+    async function loadWiki() {
+      const [stats] = await Promise.all([
+        api('/v1/wiki/stats'),
+      ]);
+      renderWikiKpis(stats);
+      renderWikiNav();
+      await fetchWikiPage(0);
+      // 搜索命中切换：不自动改列表，仅提示可点搜索
+      $('wikiSearch').addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') doWikiSearch();
+      });
+      $('wikiSearchBtn').addEventListener('click', doWikiSearch);
+      $('refreshWiki').addEventListener('click', () => loadWiki().then(() => toast('知识库已刷新')));
+      $('wikiPrevPage').addEventListener('click', () => { if (wikiPage > 0) fetchWikiPage(wikiPage - 1); });
+      $('wikiNextPage').addEventListener('click', () => fetchWikiPage(wikiPage + 1));
+      $('wikiOpenGraph').addEventListener('click', async () => {
+        // /kg.html 已加 admin 鉴权，浏览器直开会 401；用 fetch(带 header) 取 Blob 再开
+        try {
+          const resp = await fetch('/kg.html', {
+            headers: { 'X-Admin-Id': state.adminId, 'X-Admin-Key': state.adminKey }
+          });
+          if (!resp.ok) throw new Error(`图谱加载失败 (${resp.status})`);
+          const blob = await resp.blob();
+          window.open(URL.createObjectURL(blob), '_blank');
+        } catch (error) {
+          toast(error.message || '图谱加载失败');
+        }
+      });
+      wireMemoryEvents();  // A5：店铺记忆面板事件（每次进知识库视图绑定一次）
+      // 图谱滞后提示：图谱是静态快照，知识与它可能不同步
+      try {
+        const graphStats = await api('/v1/graph/stats');
+        const wikiTotal = stats.total || 0;
+        const graphNodes = graphStats.total_nodes || 0;
+        if (Math.abs(graphNodes - wikiTotal) > 3) {
+          $('wikiGraphHint').textContent = `提示：图谱 ${graphNodes} 节点 vs 知识库 ${wikiTotal} 词条，差异较大，可能需要重跑导出（export_graph.py）`;
+        } else {
+          $('wikiGraphHint').textContent = `图谱 ${graphNodes} 节点，与知识库基本一致`;
+        }
+      } catch (error) {
+        $('wikiGraphHint').textContent = '图谱服务暂不可用（Neo4j 未启动？）——列表/详情不受影响';
+      }
+    }
+
+    function renderWikiKpis(stats) {
+      const kinds = stats.by_kind || {};
+      const total = stats.total || 0;
+      const chips = Object.entries(kinds).map(([k, v]) => `${k}: ${v}`).join(' · ');
+      $('wikiKpis').innerHTML = `<div class="kpi"><span class="label">词条总数</span><span class="value">${total}</span><span class="meta">${chips}</span></div>
+        <div class="kpi"><span class="label">数据来源</span><span class="value">${(stats.by_source && stats.by_source.runtime) || 0}</span><span class="meta">运行时知识（可编辑）</span></div>
+        <div class="kpi"><span class="label">资产层词条</span><span class="value">${(stats.by_source && stats.by_source.asset) || 0}</span><span class="meta">只读资产（02_clean）</span></div>
+        <div class="kpi"><span class="label">编辑通道</span><span class="value">生命周期</span><span class="meta">/v1/admin/knowledge</span></div>`;
+    }
+
+    function renderWikiNav() {
+      const kinds = ['rule', 'policy', 'script', 'faq', 'product', 'category', 'sku', 'attribute'];
+      const labels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+      $('wikiNav').innerHTML = kinds.map((k) => `<button class="button" data-wiki-kind="${k}">${labels[k] || k}</button>`).join('');
+      document.querySelectorAll('[data-wiki-kind]').forEach((node) => node.addEventListener('click', async () => {
+        const kind = node.dataset.wikiKind;
+        wikiKindFilter = kind;
+        wikiPage = 0;
+        await fetchWikiPage(0, kind);
+      }));
+    }
+
+    async function fetchWikiPage(page, kind) {
+      const kindParam = kind || wikiKindFilter;
+      const url = `/v1/wiki/items?limit=${WIKI_PAGE_SIZE}&offset=${page * WIKI_PAGE_SIZE}${kindParam ? `&kind=${kindParam}` : ''}`;
+      const items = await api(url);
+      const labels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+      const title = kindParam ? (labels[kindParam] || kindParam) : '全部词条';
+      renderWikiRows(items, title, `第 ${page + 1} 页 · 每页 ${WIKI_PAGE_SIZE} 条 · 当前 ${items.length} 条`);
+      // 分页按钮状态
+      $('wikiPrevPage').disabled = page <= 0;
+      $('wikiNextPage').disabled = items.length < WIKI_PAGE_SIZE;
+    }
+
+    function renderWikiRows(items, title, meta) {
+      $('wikiListTitle').textContent = title;
+      $('wikiListMeta').textContent = meta;
+      const kindLabels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+      const rows = items.map((item) => `<tr data-wiki-id="${item.id}" style="cursor:pointer"><td>${kindLabels[item.kind] || item.kind}</td><td>${escapeHtml(item.compiled_truth)}</td><td>${escapeHtml(item.scope)}</td><td><span class="status ${item.attributes.status === 'active' ? 'ok' : 'warn'}">${escapeHtml(item.attributes.status || 'active')}</span></td></tr>`).join('');
+      $('wikiRows').innerHTML = rows || '<tr><td colspan="4" class="empty">无词条</td></tr>';
+      document.querySelectorAll('[data-wiki-id]').forEach((node) => node.addEventListener('click', async () => {
+        const id = node.dataset.wikiId;
+        const item = await api(`/v1/wiki/items/${encodeURIComponent(id)}`);
+        renderWikiDetail(item);
+      }));
+    }
+
+    function renderWikiDetail(item) {
+      $('wikiDetailTitle').textContent = item.compiled_truth || item.id;
+      $('wikiDetailMeta').textContent = `${item.id} · ${item.kind} · ${item.scope}${item.scope_key !== 'all' ? ' · ' + item.scope_key : ''} · 来源 ${item.source}`;
+      const attrs = item.attributes || {};
+      const attrRows = Object.entries(attrs).filter(([k]) => !['question', 'answer', 'content', 'canonical_answer', 'content_summary', 'search_text', 'embedding'].includes(k)).map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(String(v))}</td></tr>`).join('');
+      const timeline = (item.timeline || []).map((e) => `<div class="activity"><span class="dot"></span><div><span class="mono">${escapeHtml(e.at)}</span> <strong>${escapeHtml(e.action)}</strong>${e.note ? ' — ' + escapeHtml(e.note) : ''}${e.source ? ' <span class="muted">(' + escapeHtml(e.source) + ')</span>' : ''}</div></div>`).join('') || '<span class="muted">只读资产，无演化历史</span>';
+      $('wikiDetail').innerHTML = `
+        <div><h3 style="margin:0 0 6px">当前结论</h3><p style="margin:0;line-height:1.7">${escapeHtml(item.compiled_truth)}</p></div>
+        <div><h3 style="margin:0 0 6px">属性</h3><div class="table-wrap"><table><thead><tr><th>字段</th><th>值</th></tr></thead><tbody>${attrRows || '<tr><td colspan="2" class="empty">无属性</td></tr>'}</tbody></table></div></div>
+        <div><h3 style="margin:0 0 6px">演化历史</h3>${timeline}</div>`;
+      $('wikiDetailPanel').style.display = '';
+    }
+
+    async function doWikiSearch() {
+      const q = $('wikiSearch').value.trim();
+      if (!q) return;
+      try {
+        // 双通道搜索：运行时知识表（编辑即时可搜）+ 资产层实体类，不依赖 Neo4j
+        const results = await api(`/v1/wiki/search?q=${encodeURIComponent(q)}&limit=20`);
+        const kindLabels = { rule: '行业规则', policy: '售后政策', script: '客服话术', faq: '常见问答', product: '商品', category: '品类', sku: 'SKU', attribute: '属性' };
+        const rows = results.map((r) => `<tr data-wiki-search-id="${r.id}" style="cursor:pointer"><td>${escapeHtml(kindLabels[r.kind] || r.kind || r.category || '')}</td><td>${escapeHtml(r.compiled_truth || r.id)}</td></tr>`).join('');
+        $('wikiListTitle').textContent = `搜索「${q}」`;
+        $('wikiListMeta').textContent = `${results.length} 条（运行时知识表）`;
+        $('wikiRows').innerHTML = rows || '<tr><td colspan="4" class="empty">无结果（试试其他关键词）</td></tr>';
+        document.querySelectorAll('[data-wiki-search-id]').forEach((node) => node.addEventListener('click', async () => {
+          const id = node.dataset.wikiSearchId;
+          const item = await api(`/v1/wiki/items/${encodeURIComponent(id)}`);
+          renderWikiDetail(item);
+        }));
+      } catch (error) {
+        toast('知识搜索暂不可用：' + error.message);
+      }
+    }
+
+    async function loadMemory() {
+      const storeId = $('memoryQueryStoreId').value.trim() || memoryStoreFilter;
+      if (!storeId) return;
+      try {
+        const result = await api(`/v1/admin/knowledge/memory?store_id=${encodeURIComponent(storeId)}&limit=50`);
+        const categoryLabels = { buyer_preference: '买家偏好', frequent_issue: '高频问题', decision_note: '决策记录' };
+        const rows = (result.items || []).map((m) => {
+          const cat = (m.category || '').replace('记忆·', '');
+          const catLabel = categoryLabels[m.intent && m.intent.replace('memory-', '')] || cat;
+          return `<tr data-memory-id="${m.id}"><td>${escapeHtml(catLabel)}</td><td>${escapeHtml(m.answer)}</td><td>${escapeHtml(m.source || '')}</td><td>${escapeHtml((m.created_at || '').slice(0, 16))}</td><td><button class="button danger" data-memory-delete="${m.id}">删除</button></td></tr>`;
+        }).join('');
+        $('memoryRows').innerHTML = rows || '<tr><td colspan="5" class="empty">该店铺暂无记忆（先在上方记录）</td></tr>';
+        document.querySelectorAll('[data-memory-delete]').forEach((node) => node.addEventListener('click', async () => {
+          if (!confirm('确定删除这条记忆？')) return;
+          try {
+            await api(`/v1/admin/knowledge/memory/${encodeURIComponent(node.dataset.memoryDelete)}`, { method: 'DELETE' });
+            toast('记忆已删除');
+            await loadMemory();
+          } catch (error) { toast(error.message); }
+        }));
+      } catch (error) {
+        $('memoryRows').innerHTML = `<tr><td colspan="5" class="empty">记忆加载失败：${escapeHtml(error.message)}</td></tr>`;
+      }
+    }
+
+    function wireMemoryEvents() {
+      $('memoryRecordBtn').addEventListener('click', async () => {
+        const storeId = $('memoryStoreId').value.trim();
+        const fact = $('memoryFact').value.trim();
+        if (!storeId || !fact) return toast('店铺 ID 和记忆内容必填');
+        try {
+          const result = await api('/v1/admin/knowledge/memory', {
+            method: 'POST',
+            body: JSON.stringify({ store_id: storeId, fact, category: $('memoryCategory').value })
+          });
+          toast(`记忆已记录（${result.memory_id}）`);
+          $('memoryFact').value = '';
+          memoryStoreFilter = storeId;
+          $('memoryQueryStoreId').value = storeId;
+          await loadMemory();
+        } catch (error) { toast(error.message); }
+      });
+      $('memoryRecallBtn').addEventListener('click', async () => {
+        memoryStoreFilter = $('memoryQueryStoreId').value.trim();
+        if (memoryStoreFilter) await loadMemory();
+      });
+      $('memoryRefreshBtn').addEventListener('click', async () => {
+        memoryStoreFilter = $('memoryQueryStoreId').value.trim();
+        if (memoryStoreFilter) await loadMemory();
+      });
+    }
+
     async function loadGovernance() {
       const [knowledge, definitions, sopRuns] = await Promise.all([
         api('/v1/admin/knowledge?limit=200'),
@@ -1977,13 +2271,66 @@
       }));
     }
 
+    function renderForecasting() {
+      const facts = state.forecastDemand?.facts || [], forecast = state.forecastRun, plan = state.forecastPlan;
+      const quality = state.forecastDemand?.quality_summary || {};
+      $('forecastKpis').innerHTML = [
+        ['历史日', facts.length, `demand-v1 · ${quality.degraded ? '降级' : '标准'}`],
+        ['预测状态', forecast?.status || '未运行', forecast?.champion_model || '无 champion'],
+        ['计划质量', plan?.plan_quality || '无计划', plan?.quantity_status || '无建议'],
+        ['风险', plan?.risk_level || '-', `${state.forecastRisks.length} 个 SKU/仓级最新计划`]
+      ].map(([label,value,meta]) => `<div class="kpi"><span class="label">${escapeHtml(label)}</span><span class="value">${escapeHtml(value)}</span><span class="meta">${escapeHtml(meta)}</span></div>`).join('');
+      $('forecastDemandQuality').textContent = facts.length ? `${quality.degraded ? 'degraded' : 'standard'} · ${(quality.issue_codes || []).join(', ') || '无质量问题'}` : '尚无数据';
+      $('forecastDemandRows').innerHTML = facts.length ? facts.map((item) => `<tr><td><strong>${escapeHtml(item.business_date)}</strong><div>${escapeHtml(item.eligible_units ?? '-')} 件</div></td><td>${escapeHtml(item.order_count ?? '-')}</td><td>${escapeHtml(item.stockout_flag)}<div class="muted">可售 ${escapeHtml(item.available_stock ?? '未知')}</div></td><td>${(item.quality_flags || []).map(escapeHtml).join('<br>') || '-'}</td><td>${escapeHtml(item.demand_policy_version)} / ${escapeHtml(item.fact_version)}</td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">暂无历史需求事实</div></td></tr>';
+      $('forecastRunEvidence').textContent = forecast ? `${forecast.run_id} · ${forecast.forecast_policy_version} · ${forecast.status}` : '尚无固化 run';
+      const stockoutDates = plan?.stockout_dates || {};
+      const inventoryQuantile = plan?.risk_evidence?.selected_quantile || 'p80';
+      const inventoryProjection = new Map((plan?.risk_evidence?.inventory_projection || []).map((item) => [item.forecast_date, item]));
+      $('forecastPointRows').innerHTML = forecast?.points?.length ? forecast.points.map((point) => {
+        const crossings = Object.entries(stockoutDates).filter(([, value]) => value === point.forecast_date).map(([key]) => key.toUpperCase());
+        const projectedInventory = inventoryProjection.get(point.forecast_date)?.projected_inventory ?? '-';
+        return `<tr><td>${escapeHtml(point.forecast_date)}</td><td>${escapeHtml(point.p50)} / ${escapeHtml(point.p80)} / ${escapeHtml(point.p95)}</td><td>${escapeHtml(projectedInventory)}<div class="muted">${escapeHtml(inventoryQuantile.toUpperCase())} · 快照 ${escapeHtml(plan?.inventory_as_of || '-')}</div></td><td>${crossings.length ? crossings.map(escapeHtml).join(' / ') : '-'}</td></tr>`;
+      }).join('') : '<tr><td colspan="4"><div class="empty">暂无固化预测点</div></td></tr>';
+      $('forecastBacktestRows').innerHTML = forecast?.backtests?.length ? forecast.backtests.map((row) => `<tr><td><strong>${escapeHtml(row.model_name)}</strong><div class="muted">${escapeHtml(row.origin_date)}</div></td><td>${escapeHtml(row.training_end)}</td><td>${escapeHtml(row.forecast_start)} — ${escapeHtml(row.forecast_end)}</td><td>${row.failure_reason ? escapeHtml(row.failure_reason) : escapeHtml(prettyJson(row.metrics))}</td></tr>`).join('') : '<tr><td colspan="4"><div class="empty">暂无 rolling backtest</div></td></tr>';
+      $('forecastRiskDetail').innerHTML = plan ? `<div><strong>建议量</strong> ${escapeHtml(plan.recommended_order_qty ?? 'withheld')} · ${escapeHtml(plan.quantity_status)}</div><div><strong>库存</strong> on hand ${escapeHtml(plan.on_hand)} / reserved ${escapeHtml(plan.reserved)} / inbound ${escapeHtml(plan.inbound)} / available ${escapeHtml(plan.available)}</div><div><strong>预计缺货</strong> P50 ${escapeHtml(stockoutDates.p50 || '-')} / P80 ${escapeHtml(stockoutDates.p80 || '-')} / P95 ${escapeHtml(stockoutDates.p95 || '-')}</div><div><strong>风险</strong> ${escapeHtml(plan.risk_level)} · overstock ${plan.overstock_risk ? '是' : '否'}</div><div><strong>证据</strong> ${escapeHtml(plan.forecast_run_id)} / ${escapeHtml(plan.inventory_snapshot_hash)} / ${escapeHtml(plan.planning_policy_version)}</div><div><strong>质量</strong> ${escapeHtml(plan.plan_quality)} · ${(plan.quality_issues || []).map((item) => escapeHtml(item.code)).join(', ') || '无问题'}</div><details><summary>完整解释链</summary><pre class="json-view">${escapeHtml(prettyJson({ calculation_steps:plan.calculation_steps, assumptions:plan.assumptions, allocation_boundary:plan.allocation_boundary, forecast_evidence:plan.forecast_evidence, risk_evidence:plan.risk_evidence }))}</pre></details>` : '<div class="empty">暂无固化库存计划</div>';
+    }
+
+    async function loadForecasting() {
+      const store = $('forecastStore').value.trim(), sku = $('forecastSku').value.trim();
+      if (!store || !sku) return toast('请输入店铺 ID 和 SKU');
+      state.forecastDemand = await api(`/v1/forecasting/demand?store_id=${encodeURIComponent(store)}&sku_id=${encodeURIComponent(sku)}`);
+      const [forecast, plan, risks] = await Promise.allSettled([
+        api(`/v1/forecasting/skus/${encodeURIComponent(sku)}/forecast?store_id=${encodeURIComponent(store)}`),
+        api(`/v1/forecasting/skus/${encodeURIComponent(sku)}/inventory-plan?store_id=${encodeURIComponent(store)}`),
+        api(`/v1/forecasting/risks?store_id=${encodeURIComponent(store)}&sku_id=${encodeURIComponent(sku)}`)
+      ]);
+      state.forecastRun = forecast.status === 'fulfilled' ? forecast.value : null;
+      state.forecastPlan = plan.status === 'fulfilled' ? plan.value : null;
+      state.forecastRisks = risks.status === 'fulfilled' ? risks.value : [];
+      const failures = [forecast, plan, risks].filter((result) => result.status === 'rejected');
+      if (failures.length) toast(`部分预测证据加载失败：${failures.map((result) => result.reason?.message || '未知错误').join('；')}`);
+      renderForecasting();
+    }
+
+    async function runForecasting() {
+      const store = $('forecastStore').value.trim(), sku = $('forecastSku').value.trim();
+      if (!store || !sku) return toast('请输入店铺 ID 和 SKU');
+      const button = $('runForecast'); button.disabled = true;
+      try {
+        const result = await api('/v1/forecasting/runs', { method:'POST', body:JSON.stringify({ store_id:store, sku_id:sku }) });
+        toast(result.inventory_plan_status === 'created' ? '预测与库存计划已固化' : `预测已固化，库存计划不可用：${result.inventory_plan_error}`);
+        await loadForecasting();
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    }
+
     const trafficNumber = (value) => value === null || value === undefined ? '-' : Number(value).toLocaleString('zh-CN', { maximumSignificantDigits:5 });
 
     function trafficEvidenceRows() {
       const rows = [...(state.trafficInsights?.insights || [])];
       const detail = state.trafficExperimentDetail;
       if (!detail?.experiment) return rows;
-      const candidate = { experiment:detail.experiment, windows:detail.windows || [], analysis:(detail.analysis_runs || [])[0] || null };
+      const candidate = { experiment:detail.experiment, windows:detail.windows || [], analysis:(detail.analysis_runs || [])[0] || null, allowed_transitions:detail.allowed_transitions || [] };
       return [candidate, ...rows.filter((item) => item.experiment.experiment_id !== candidate.experiment.experiment_id)];
     }
 
@@ -2010,13 +2357,19 @@
       }).join('') : '<tr><td colspan="10"><div class="empty">暂无固化分析；请先创建实验，管理员再显式运行分析。</div></td></tr>';
       $('trafficRows').closest('.table-wrap').scrollLeft = 0;
       document.querySelectorAll('[data-traffic-experiment]').forEach((node) => node.addEventListener('click', () => {
-        const row = rows.find((item) => item.experiment.experiment_id === node.dataset.trafficExperiment);
         $('trafficExperiment').value = node.dataset.trafficExperiment;
-        state.trafficExperimentDetail = row ? { experiment:row.experiment, windows:row.windows, analysis_runs:row.analysis ? [row.analysis] : [] } : null;
-        renderTrafficLab();
+        loadTrafficLab().catch((error) => toast(error.message));
       }));
-      $('analyzeTrafficExperiment').disabled = !selectedId;
       const selected = rows.find((item) => item.experiment.experiment_id === selectedId) || rows[0];
+      const selectedExperiment = selected?.experiment || null;
+      const transitionLabels = { ready:'准备就绪', running:'开始运行', paused:'暂停', completed:'完成', invalid:'标记无效' };
+      const allowedTransitions = selected?.allowed_transitions || [];
+      $('trafficTransitionStatus').innerHTML = allowedTransitions.length
+        ? allowedTransitions.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(transitionLabels[status] || status)}</option>`).join('')
+        : '<option value="">无可用状态迁移</option>';
+      $('transitionTrafficExperiment').disabled = !selectedExperiment || !allowedTransitions.length;
+      $('trafficEndedAt').disabled = $('trafficTransitionStatus').value !== 'completed';
+      $('analyzeTrafficExperiment').disabled = selectedExperiment?.status !== 'completed';
       $('trafficDetail').innerHTML = selected ? `<div class="panel-head"><h3>${escapeHtml(selected.experiment.experiment_id)}</h3><span class="status ${statusClass(selected.analysis?.evidence?.quality_gate?.status || selected.experiment.status)}">${escapeHtml(selected.analysis?.evidence?.quality_gate?.status || selected.experiment.status)}</span></div><div class="panel-body"><pre class="json-view">${escapeHtml(prettyJson(selected))}</pre></div>` : '<div class="empty">选择实验查看完整结构化证据</div>';
     }
 
@@ -2042,13 +2395,112 @@
       finally { button.disabled = false; }
     }
 
+    async function transitionTrafficExperiment() {
+      const experiment = state.trafficExperimentDetail?.experiment;
+      if (!experiment) return toast('请先查询并选择实验');
+      const status = $('trafficTransitionStatus').value;
+      const payload = { status, expected_version:Number(experiment.record_version) };
+      const endedAt = $('trafficEndedAt').value;
+      if (status === 'completed' && endedAt) payload.ended_at = new Date(endedAt).toISOString();
+      const button = $('transitionTrafficExperiment'); button.disabled = true;
+      try {
+        await api(`/v1/traffic-lab/experiments/${encodeURIComponent(experiment.experiment_id)}/transition`, { method:'POST', body:JSON.stringify(payload) });
+        await loadTrafficLab();
+        toast(`实验状态已推进为 ${status}`);
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    }
+
+    const readonlyLabels = {
+      ready:'就绪', attention:'需关注', missing:'缺失', fresh:'新鲜', stale:'过期', future:'未来时间',
+      passed:'通过', partial:'部分通过', failed:'失败', matched:'已匹配', not_run:'未对账',
+      not_observed:'未观察', not_applicable:'不适用', actual:'真实导出', manual:'人工录入', demo:'Demo',
+      mixed:'混合来源', confirmed:'已确认', revoked:'已撤销', active:'生效', ambiguous:'歧义',
+      unmapped:'未映射', rejected:'拒绝', quarantined:'隔离'
+    };
+    const readonlyKind = (status) => ({ ready:'ok', fresh:'ok', passed:'ok', matched:'ok', actual:'ok', manual:'info', demo:'info', confirmed:'ok', active:'ok', attention:'warn', partial:'warn', stale:'warn', future:'warn', not_run:'warn', not_observed:'warn', ambiguous:'warn', unmapped:'warn', missing:'bad', failed:'bad', rejected:'bad', revoked:'bad', quarantined:'warn', mixed:'info', not_applicable:'' }[status] || '');
+    const readonlyBadge = (status) => `<span class="status ${readonlyKind(status)}">${escapeHtml(readonlyLabels[status] || status || '-')}</span>`;
+    const readonlyDomainLabels = { catalog:'商品', inventory:'库存', orders:'订单', fulfillment:'物流', operations:'经营', marketing:'营销', refunds:'售后', finance:'财务' };
+
+    function renderReadonlyData() {
+      const projection = state.readonlyProjection;
+      const details = state.readonlyDetails || {};
+      if (!projection) return;
+      const summary = projection.summary;
+      $('readonlySummary').innerHTML = [
+        ['整体状态', readonlyLabels[summary.status] || summary.status, `${projection.scope} · ${formatTime(projection.as_of)}`],
+        ['可用数据域', summary.available_domains, `共 ${summary.total_domains} 类`],
+        ['需关注 / 缺失', `${summary.domain_counts.attention} / ${summary.domain_counts.missing}`, '由 API 统一判定'],
+        ['明确缺口', summary.open_gap_count, '进货、采购、运输、翻新']
+      ].map(([label,value,meta]) => `<div class="kpi"><span class="label">${escapeHtml(label)}</span><span class="value">${escapeHtml(value)}</span><span class="meta">${escapeHtml(meta)}</span></div>`).join('');
+      $('readonlyPolicyMeta').textContent = `${projection.policy_version} · ${projection.trace.manifest_count} 个 manifest${projection.trace.projection_truncated ? ' · 已截断' : ''}`;
+      $('readonlyBoundary').innerHTML = `<strong>只读边界：</strong>${escapeHtml(projection.store_id)} · ${escapeHtml(projection.scope)}。查询不导入、不重建、不调用模型、不执行平台写入；Demo 仅由右上角按钮显式装载。`;
+      $('readonlyDomainRows').innerHTML = projection.domains.map((item) => {
+        const coverage = item.coverage.start ? `${formatTime(item.coverage.start)}<div class="muted">至 ${formatTime(item.coverage.end)}</div>` : '-';
+        const watermark = item.watermark ? `<div class="mono muted">${escapeHtml(item.watermark.import_id)}</div>` : '';
+        const quality = item.quality ? `${readonlyBadge(item.quality.status)}<div class="muted">接收 ${item.quality.accepted_rows} · 隔离 ${item.quality.quarantined_rows} · 拒绝 ${item.quality.rejected_rows}</div>` : '-';
+        const mappingCounts = item.mapping.status_counts || {};
+        const mappingMeta = Object.entries(mappingCounts).filter(([,count]) => Number(count)).map(([key,count]) => `${readonlyLabels[key] || key} ${count}`).join(' · ');
+        return `<tr><td><strong>${escapeHtml(readonlyDomainLabels[item.domain] || item.domain)}</strong><div>${escapeHtml(item.report_type)}</div><div class="muted">${escapeHtml(item.grain)} · ${escapeHtml(item.mapping_version)}</div></td><td>${readonlyBadge(item.source.kind)}<div class="muted">${item.source.systems.map(escapeHtml).join(' · ') || '无来源'}</div></td><td>${coverage}${watermark}</td><td>${readonlyBadge(item.freshness.status)}<div class="muted">${item.freshness.age_hours === null ? '-' : `${item.freshness.age_hours}h / ${item.freshness.max_age_hours}h`}</div></td><td>${quality}</td><td>${readonlyBadge(item.mapping.status)}<div class="muted">${escapeHtml(mappingMeta)}</div></td><td>${item.trace.import_count} 个<div class="mono muted">${item.trace.import_ids.map(escapeHtml).join('<br>') || '-'}</div></td></tr>`;
+      }).join('');
+      $('readonlyGapRows').innerHTML = projection.gaps.map((item) => `<tr><td><strong>${escapeHtml(item.label)}</strong><div class="mono muted">${escapeHtml(item.field_key)}</div></td><td>${readonlyBadge(item.evidence_state)}</td><td>${escapeHtml(item.impact)}<div class="mono muted">${escapeHtml(item.reason)}</div></td></tr>`).join('');
+
+      const identity = projection.product_identity;
+      const identityCounts = identity.status_counts || {};
+      $('readonlyIdentityMeta').textContent = identity.run_id ? `${identity.run_id} · 匹配 ${identityCounts.matched || 0} / ${identity.total_rows || 0}` : '尚无对应范围的对账运行';
+      const mappings = details.mappings || [];
+      $('readonlyMappingRows').innerHTML = mappings.length ? mappings.map((item) => `<tr><td><strong class="mono">${escapeHtml(item.sku_id)}</strong><div class="muted">${escapeHtml(item.connector_id)}</div></td><td>${readonlyBadge(item.active ? 'active' : item.event_type)}<div class="mono muted">${escapeHtml(item.canonical_product_id)}</div></td><td>${readonlyBadge(item.source_kind)}<div class="muted">v${item.mapping_version} · ${formatTime(item.created_at)}</div></td><td>${escapeHtml(item.reason)}<div class="mono muted">${escapeHtml(item.source_import_id || '人工决策')}</div></td></tr>`).join('') : '<tr><td colspan="4"><div class="empty">暂无人工映射事件</div></td></tr>';
+      const imports = details.imports || [];
+      $('readonlyImportRows').innerHTML = imports.length ? imports.map((item) => `<tr><td>${readonlyBadge(item.source_kind)}<div>${escapeHtml(item.source_system)}</div></td><td><strong>${escapeHtml(item.report_type)}</strong><div class="muted">${escapeHtml(item.report_period)} · ${escapeHtml(item.mapping_version)}</div></td><td>${formatTime(item.data_as_of || item.exported_at)}<div class="muted">导出 ${formatTime(item.exported_at)}</div></td><td>${readonlyBadge(item.quality.status)}<div class="muted">${item.accepted_rows}/${item.quality.total_rows} 接收</div></td><td class="mono">${escapeHtml(item.import_id)}</td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">当前范围暂无导入 manifest</div></td></tr>';
+      const issues = details.issues || [];
+      $('readonlyIssueRows').innerHTML = issues.length ? issues.map((item) => `<tr><td class="mono">${escapeHtml(item.import_id)}<div>第 ${item.row_number} 行</div></td><td>${readonlyBadge(item.disposition)}</td><td>${escapeHtml(item.reason)}</td><td>${item.field_keys.map(escapeHtml).join(' · ') || '-'}<div class="mono muted">${escapeHtml(item.raw_row_digest)}</div></td></tr>`).join('') : '<tr><td colspan="4"><div class="empty">没有隔离或拒绝行</div></td></tr>';
+      const evidence = details.evidence || [];
+      $('readonlyEvidenceRows').innerHTML = evidence.length ? evidence.map((item) => `<tr><td><strong>${escapeHtml(item.field_key)}</strong><div class="muted">${escapeHtml(item.scope)}</div></td><td>${readonlyBadge(item.evidence_state)}</td><td>${formatTime(item.data_as_of)}</td><td>${escapeHtml(item.reason)}</td><td class="mono">${escapeHtml(item.import_id || item.evidence_id)}</td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">当前范围暂无字段证据</div></td></tr>';
+    }
+
+    async function loadReadonlyData() {
+      const storeId = $('readonlyStore').value.trim();
+      if (!storeId) return toast('请输入店铺 ID');
+      const scope = $('readonlyScope').value;
+      const query = `store_id=${encodeURIComponent(storeId)}&scope=${encodeURIComponent(scope)}&limit=200`;
+      const [projection, imports, issues, evidence, mappings, reconciliations] = await Promise.all([
+        api(`/v1/readonly-data/readiness?store_id=${encodeURIComponent(storeId)}&scope=${encodeURIComponent(scope)}`),
+        api(`/v1/readonly-data/imports?${query}`),
+        api(`/v1/readonly-data/row-issues?${query}`),
+        api(`/v1/readonly-data/field-evidence?${query}`),
+        api(`/v1/readonly-data/mappings?${query}`),
+        api(`/v1/readonly-data/reconciliations?${query}`)
+      ]);
+      state.readonlyProjection = projection;
+      state.readonlyDetails = { imports:imports.items, issues:issues.items, evidence:evidence.items, mappings:mappings.items, reconciliations:reconciliations.items };
+      renderReadonlyData();
+    }
+
+    async function loadReadonlyDemo() {
+      const storeId = $('readonlyStore').value.trim();
+      if (!storeId) return toast('请输入 Demo 店铺 ID');
+      const button = $('loadReadonlyDemo');
+      button.disabled = true;
+      button.textContent = '装载中…';
+      try {
+        state.readonlyDemo = await api('/v1/readonly-data/demo/load', {
+          method:'POST',
+          body:JSON.stringify({ fixture_id:'m7r-readonly-demo-v1', store_id:storeId, confirm_demo:true })
+        });
+        $('readonlyScope').value = 'demo';
+        await loadReadonlyData();
+        toast(`Demo 已验证：${state.readonlyDemo.summary.reports_total} 类报表，运营范围未受影响`);
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; button.textContent = '显式装载安全 Demo'; }
+    }
+
     const simulationModuleNames = {
       catalog:'商品', orders:'订单', inventory:'库存', metrics:'经营指标',
       competitive_intelligence:'竞品分析', competitive_monitoring:'竞品监控',
       customer_service:'智能客服', order_agent:'订单 Agent', handoff_dispatch:'人工派单',
       admin_console:'后台管理', tenant_isolation:'租户隔离', connector_contract:'连接器',
       customer_service_evaluation:'客服评测', marketing:'营销投放', finance:'利润对账',
-      ops_assistant:'运营辅助', traffic_lab:'流量实验'
+      ops_assistant:'运营辅助', traffic_lab:'流量实验', forecasting:'需求预测'
     };
     const simulationStatusNames = { not_run:'未运行', passed:'通过', failed:'失败', skipped:'跳过' };
     const prettyJson = (value) => JSON.stringify(value, null, 2);
@@ -2329,6 +2781,8 @@
       if (view === 'overview') return loadOverview();
       if (view === 'service') return Promise.all([loadConversations(), loadHandoffs()]);
       if (view === 'commerce') return loadCommerce();
+      if (view === 'readonly-data') return loadReadonlyData();
+      if (view === 'forecasting') return loadForecasting();
       if (view === 'orders') return loadOrders();
       if (view === 'competitive') return loadCompetitive();
       if (view === 'ops') return loadOpsAssistant();
@@ -2336,6 +2790,7 @@
       if (view === 'marketing') return loadMarketing();
       if (view === 'finance') return loadFinance();
       if (view === 'knowledge') return loadGovernance();
+      if (view === 'wiki') return loadWiki();
       if (view === 'quality') return loadQuality();
       if (view === 'evaluations') return loadEvaluations();
       if (view === 'simulation') return loadSimulation();
@@ -2503,7 +2958,14 @@
       finally { button.disabled = false; }
     });
     $('runVirtualSimulation').addEventListener('click', () => runVirtualSimulation());
+    $('loadReadonlyReadiness').addEventListener('click', () => loadReadonlyData().catch((error) => toast(error.message)));
+    $('loadReadonlyDemo').addEventListener('click', () => loadReadonlyDemo());
+    $('readonlyScope').addEventListener('change', () => loadReadonlyData().catch((error) => toast(error.message)));
+    $('loadForecastEvidence').addEventListener('click', () => loadForecasting().catch((error) => toast(error.message)));
+    $('runForecast').addEventListener('click', () => runForecasting());
     $('loadTrafficInsights').addEventListener('click', () => loadTrafficLab().catch((error) => toast(error.message)));
+    $('trafficTransitionStatus').addEventListener('change', () => { $('trafficEndedAt').disabled = $('trafficTransitionStatus').value !== 'completed'; });
+    $('transitionTrafficExperiment').addEventListener('click', () => transitionTrafficExperiment());
     $('analyzeTrafficExperiment').addEventListener('click', () => analyzeTrafficExperiment());
     $('overviewScope').addEventListener('change', () => loadOverview().catch((error) => toast(error.message)));
     ['simulationModuleFilter','simulationStatusFilter'].forEach((id) => $(id).addEventListener('change', renderSimulation));

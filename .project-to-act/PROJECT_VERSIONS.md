@@ -4,18 +4,113 @@
 
 ## 当前版本
 
-- 版本号：`0.33.0`
-- 发布状态：工作台渠道与灰度可视化、M5-R WP1–WP5 本机候选；生产放行阻塞
-- 兼容性说明（0.33.0 + 未升版补丁）：schema v28 additive 新增 Traffic Lab 六类核心表、一张 metric 隔离表、索引、复合租户外键和 revision 不可变触发器；v27 可前向迁移。WP2 不改 schema；虚拟 Connector capability 1.2 additive 增加 `listing_revision` / `traffic_metrics`，通用 sync 响应 additive 增加幂等、隔离计数和回执。WP3 沿用 v28、additive 导出 `TrafficFeatureEngine` 与版本化特征契约；`image-v1` 保留读侧与旧算法，`image-v2` 为当前版本。WP4 沿用 v28；当前新分析显式要求 `traffic-analysis-v2`，历史 v1 run 保持可读；黑盒 runner additive 增加 `ground_truth_boundary`。WP5 additive 增加管理员限定的 `/v1/traffic-lab/*` 工作流、`traffic_lab` available 模块与只读 `get_listing_traffic_insights`。F-317 的 `workspace-router-v3` additive 增加商品/订单列表工具、动作意图模型复核、工具拒绝反馈、对话历史整理和已有事实降级摘要；既有请求字段和 SSE 事件保持兼容，`done.response` additive 增加 `degraded` / `degraded_reasons`。Windows 运行时新增一方维护的 `tzdata>=2025.2` 条件依赖，供无系统 IANA 数据库时的 `zoneinfo` 回退；Linux/macOS 安装集合不变
-- 最后更新：2026-08-11
+- 版本号：`0.30.0`。权威来源为 `pyproject.toml` 的 `[project].version` 与
+  `src/ecommerce_agent/__init__.py::__version__`；两处必须一致。
+- 发布状态：`main` 已包含 0.30.0 之后的客服、M5-R、M6-R、F-322、知识库和 M7-R WP1～WP4 增量，但这些
+  提交没有同步提升运行时包版本，因此不得把历史内部候选标签 `0.31.0`～`0.33.0` 写成
+  当前运行时版本。生产放行继续阻塞。
+- 兼容性说明（0.30.0 运行时 + main 未升包增量）：schema v28 additive 新增 Traffic Lab 六类核心表、一张 metric 隔离表、索引、复合租户外键和 revision 不可变触发器；v27 可前向迁移。WP2 不改 schema 或依赖；虚拟 Connector capability 1.2 additive 增加 `listing_revision` / `traffic_metrics`，通用 sync 响应 additive 增加幂等、隔离计数和回执。WP3 沿用 v28、无新依赖/HTTP API，additive 导出 `TrafficFeatureEngine` 与版本化特征契约；`image-v1` 保留读侧与旧算法，`image-v2` 为当前版本，同一 asset 可显式选择版本重算且不更新资产。WP4 沿用 v28；Python 包不再公开任意统计载荷 `TrafficAnalysisRunCreate`，调用方改用只接收实验 ID 的 `TrafficAnalysisEngine`；当前新分析显式要求 `traffic-analysis-v2`，历史 v1 run 保持可读；黑盒 runner 报告 additive 增加 `ground_truth_boundary`，保留原 `analysis_imported_ground_truth` 字段但改由运行轨迹审计派生。WP5 沿用 v28、无新依赖或迁移，additive 增加管理员限定的 `/v1/traffic-lab/*` 工作流、`traffic_lab` available 模块与模型可见的只读 `get_listing_traffic_insights`；既有 API 响应契约、LangGraph 拓扑和语义路由不变，控制台只在管理员显式点击后运行分析，未加入自动发布、改标题/换图或投放动作。M6-R WP1–WP2 以 schema v29 固化 demand fact 与 forecast engine；WP3 以 schema v30 additive 增加 planning policy/plan、quantity/quality/risk evidence 和不可变边界，v29 可前向迁移且不重建既有表；WP4 沿用 v30，无依赖或迁移变化，additive 增加 `/v1/forecasting/*`、两个只读工具、D20 与显式运行后台，既有 API/路由/拓扑不变；WP5 仍沿用 v30，新增纯 Python Eval fixture/runner/report 与 D-039 oracle 边界，不改变依赖、持久 schema、API 或生产路由。F-322 未单独升版，使用 schema **v32**；**v31 已被 origin PR #11 占用**，合并时须保留两段迁移。v32 新增版本化 `(tenant,store)` IANA 业务日历和 nullable experiment 固化证据，并将 Traffic accepted/quarantine 重建为 `(tenant,connector,source_id)`；v30（或合并后的实际前序版本）可前向迁移，accepted 从不可变 revision 回填 connector，quarantine 仅从冻结 payload 读取，缺失写 `legacy_unscoped`。历史实验可读但缺日历证据时分析 blocked。灾备 manifest 继续精确匹配当前 schema：升级前以旧程序完成停机备份，升级后恢复写入前以 v32 程序生成并验证新全量备份；旧归档与匹配程序保留到隔离恢复演练通过。
+- M7-R 兼容性：WP1 以 schema v34 增加只读导入 manifest/隔离/字段证据；WP2 沿用 v34；WP3 以 schema v35 additive 增加商品身份与对账表；WP4 沿用 v35，additive 增加管理员 `/v1/readonly-data/*`、只读工作台、统一准备度投影和显式隔离 Demo，并统一带店铺 GET 的空白 ID 拒绝契约。WP1～WP4 已通过 E-20260820-001 的 WP5 代码级本机 Gate 并合入 `main`，未单独提升应用版，也未增加第三方依赖、Agent/LangGraph 语义、模型调用或平台写动作。
+- 占号状态：PR #10 已合入 main `1906365`，schema **v33** 在 `main`（knowledge_key 唯一索引 + retrieval_logs）。F-322 **v32** 已在 main。PR #11 的 `_apply_v31`（workspace 会话表）仍未进入 `main`。M7-R WP1 的 **v34** 与 WP3 的 **v35** 均已在 `main`；M9-R WP3 的 **v36** 仅完成占号，运行迁移未合并。schema 迁移占号以 `CONTRIBUTING.md` 第 9 节“Schema 版本号占用登记”为唯一权威来源，本文不复制“下一空闲号”。
+- 最后更新：2026-08-20
 
-## F-317 路由与对话容错补丁（未单独升版）
+## M7-R WP5 独立验收与整链合入（未单独升应用版）
 
-- 状态：真实 DeepSeek 路由、组合查询、写门禁、多轮指代、提示注入与失败降级通过本机扩大专项候选；全量回归在 15 分钟上限内未完成
-- 兼容性：无 schema 或既有请求字段变化；新增两个管理员租户范围只读工具；SSE 保留既有事件并只 additive 增加 rejected 工具状态、`planning_fallback` 阶段及 `done.response.degraded*` 字段
-- 依赖：Windows 条件安装 `tzdata>=2025.2`，修复无系统 IANA 数据库时 `ZoneInfo("UTC")` / Traffic Lab 导入失败；非 Windows 平台不新增安装项
-- 验证：真实模型 10 类初测 9/10，唯一组合查询缺陷修复后纠错回归 1/1；扩大专项 74/74，原时区失败点 1/1；全量 pytest 15 分钟超时且无最终统计，不声明全量通过
-- 证据：E-20260811-001
+- 状态：WP1 因是 M7-R 与 M8-R～M10-R 共用基建而先行合入；PR #20 只承载 WP2～WP4，
+  固定验收 head `ece61e1` 已合入 `main` 为 `f6bb47c`。F-323 的代码级、本机技术里程碑
+  已通过 G-M7R-WP5-001 / G-M7R-ALL-001。
+- 验收：缪海南原独立报告保持原文和签署边界；实施方补充报告补齐 base 中 WP1 与 head 中
+  WP2～WP4 的组合矩阵、mutation 红→绿和浏览器证据但不代签。用户转交的第二轮独立
+  double-check 复核报告/截图哈希、提交拓扑、命令链与截图内容。干净 detached merge tip
+  聚焦 `104 passed in 16.74s`、全量 `1035 passed, 24 warnings in 421.29s`，无
+  failed/skipped/xfailed；静态和 project-to-act 门禁通过。见 E-20260820-001。
+- 版本与边界：运行时包版本仍为 `0.30.0`，schema 当前为 v35；本次没有发布版升级。该 Gate
+  不覆盖真实淘宝/天猫字段全量确认、真实经营结论、生产发布/权限/写能力或 M8-R～M10-R。
+
+## M7-R WP4 数据准备度、只读工作台与 Demo（未单独升应用版）
+
+- 状态：开发候选 `fe828a0` 已纳入 PR #20 验收 head `ece61e1`，通过 WP5 后合入 `main`
+  为 `f6bb47c`；代码级本机结论见 E-20260820-001。
+- schema / 依赖：沿用 v35，无迁移、第三方依赖或灾备 manifest 变化。additive 增加
+  `readonly_readiness` 包、`ReadonlyDataService` / `ProductIdentityService` 列表读侧、管理员
+  `/v1/readonly-data/*` 和后台 view；既有 API、Agent/LangGraph、intent/prompt、模型与平台动作
+  不变。
+- 兼容性：`readonly-readiness-v1` 是八类数据域时效和四项缺口的单一管理视图策略，并与
+  WP2 `REPORT_ADAPTERS` 交叉校验。operational 只含 actual/manual，demo 只含 demo，all 必须
+  显式请求；域级数值回链 manifest，缺口回链 field evidence，映射回链 source import/run。
+  页面只渲染 API 状态，不复制规则。
+- Demo：`m7r-readonly-demo-v1` 通过 WP2/WP3 公开服务装载固定脱敏数据；顺序及线程并发重放
+  均不增加经营事实，默认 operational 为空，每次显式管理员操作独立留审计。固定 2026-08-19
+  水位会随真实时间自然变 stale，不动态改时点冒充新鲜。
+- 验证：初始候选 E-20260819-001；独立反馈与空白店铺查询收口 E-20260819-002。用户转交的
+  独立报告记录 47/47 门禁外探针通过；开发方以先红后绿回归统一六个 GET 的 Query 约束。
+  候选聚焦 `10 passed`、WP1～WP4 关联 `109 passed`、全量 `1035 passed, 24 warnings`
+  （335.51 秒），无 failed/skipped/xfailed；24 条均为既有 Traffic Lab 重复 Operation ID
+  warning。最终 WP5 与 merge-tip 复验见 E-20260820-001；E-001 浏览器页面证据已归档。
+  真实平台样本、真实经营结论与生产放行未获批准。
+
+## M7-R WP3 商品身份与对账（未单独升应用版）
+
+- 状态：开发候选 `6f0b116` 已纳入 PR #20 验收 head `ece61e1`，schema v35 运行迁移与代码均已随 `f6bb47c` 合入 `main`，并通过 E-20260820-001 的 WP5。
+- schema / 依赖：v35 additive 新增 `readonly_canonical_products`、`readonly_product_mapping_events`、`readonly_product_reconciliation_runs` 和 `readonly_product_reconciliation_rows`，四表均有 UPDATE/DELETE 不可变触发器及 tenant/store 复合外键；v34 可前向迁移且既有表不重建。无新第三方依赖、HTTP API、Agent 路由、LangGraph 语义或平台写动作。
+- 兼容性：canonical 商品以 tenant/store/internal part 唯一；平台 SKU 映射确认、显式改判和撤销只追加，带完整载荷幂等键和 `expected_version` 乐观锁。当前只接受 `product-identity-v1`，未知策略版本读侧 fail closed。标题、商家编码或唯一候选都不自动正式绑定；只有有效人工确认产生 matched 与稳定料号。
+- 来源与下游：`reconcile_domain` 只经 catalog/inventory/order 公开服务读取，WP2 readonly source ID 通过唯一 `source_manifest_key` 回到 WP1 manifest，默认 operational 排除 Demo，无法解析的 readonly 来源在 scoped 视图 fail closed。M9-R/M10-R 只可消费 matched 行固化的 canonical ID、internal part、run/policy/snapshot 证据。
+- 灾备：v35 继续要求 manifest 精确匹配 schema；升级前以 v34 程序完成停机备份，升级后恢复业务写入前生成并验证 v35 全量备份，旧程序与旧归档保留到隔离恢复演练通过。
+- 验证：E-20260818-002；初始缺实现收集退出 2，预期版本/证据键审计和 Demo 来源隔离均有先红后绿证据。聚焦 `17 passed`、WP1～WP3 `93 passed`、关联回归 `184 passed`，候选全量 `1025 passed, 24 warnings`（391.62 秒），无 failed/skipped/xfailed；24 条为既有 FastAPI 重复 Operation ID warning。首次全量被桌面会话畸形 `NO_PROXY` 的 `httpx.InvalidURL` 污染，隔离全部 proxy/bypass 环境变量后单例与全量均通过，未修改产品代码掩盖环境错误。最终 WP5 与 merge-tip 复验见 E-20260820-001。
+
+## M7-R WP2 报表适配与规范化写入（未单独升应用版）
+
+- 状态：`generic-cn-v1` 开发候选 `a5d02ed` 已纳入 PR #20 验收 head `ece61e1`，通过 WP5 后随 `f6bb47c` 合入 `main`。
+- schema / 依赖：沿用 schema v34，无新迁移、第三方依赖、HTTP API、Agent 路由、LangGraph 语义或平台写动作；下游 WP3 的 v35 运行迁移已在 `main`。
+- 兼容性：additive 导出 `REPORT_ADAPTERS`、`ReportImportRequest`、`ReportImportJob` 与 `ReadonlyReportIngestionService`。`generic-cn-v1` 接受严格 UTF-8 CSV 和受控 XLSX，旧 WP1 契约保持可用；同版本不同内容与旧来源在领域写入前拒绝。新的真实平台字段契约必须使用独立 mapping version，不得静默改写已冻结输入语义。
+- 样本边界：仓库及会话附件没有经授权的淘宝/天猫真实受控导出；当前中文别名是通用候选，不代表真实平台列已完整确认。原始文件上传仍由受控存储边界负责，导入服务只接收内容和已批准引用。
+- 验证：E-20260818-001；初始缺实现收集退出 2，订单子事实覆盖、Excel 日期序列和 Demo 显式回执三项回归均先红后绿。WP1+WP2 聚焦 `77 passed`，候选全量 `1008 passed, 24 warnings`，无 failed/skipped/xfailed；24 条为既有 FastAPI 重复 Operation ID warning。最终 WP5 与 merge-tip 复验见 E-20260820-001。
+
+## M7-R WP1 只读经营数据统一契约（未单独升应用版）
+
+- 状态：WP1 因是 M7-R 与 M8-R～M10-R 共用基建而先行合入 `main`；其固定提交已作为 PR #20 base 的祖先纳入 WP5 组合验收并通过 E-20260820-001。当前运行时包版本保持 `0.30.0`，不得据此声明生产放行。
+- schema：v34 additive 新增 `readonly_import_manifests`、`readonly_import_row_issues`、`readonly_field_evidence` 三张表及证据不可变触发器；支持 v33→v34 前向迁移，不重建既有表。v34 已合入 main；后续占号以 `CONTRIBUTING.md` 第 9 节权威登记为准。
+- 兼容性：新增统一的 `actual/manual/demo` 来源、`actual/manual/demo/missing` 证据、字段名/字段值双层隐私过滤、受控 storage reference、manifest/逐行隔离和 D-014 版本契约；manifest 输入以解析器观察的 `parsed_rows` 为单一行数入口，accepted / quarantined / rejected 由逐行问题派生。无新依赖、HTTP API、Agent 路由、LangGraph 语义或生产动作。平台专属字段白名单、真实解析与数据域导入归 WP2。
+- 灾备：v34 会使精确匹配旧 schema 的灾备 manifest 失效；升级前用旧程序备份，升级后立即生成 v34 全量备份，并保留旧程序和旧归档，直到隔离恢复验证完成。
+- 验证：初始 E-20260817-003，独立反馈收口 E-20260817-004，既有 M4/知识库测试欠账收口 E-20260817-005，main 集成见 E-20260817-007。WP1 最终聚焦 `19 passed`，迁移/Traffic Lab/灾备/CLI 组合 `61 passed`；三项 red-first 契约覆盖 allowlist 值携带 PII、证件/邮箱/邮编字段名和调用方伪造质量计数。随后原七项欠账定点 `7 passed`、skip/xfail 相关集合 `59 passed`、关联 `108 passed`；隔离 main 集成树全量 `950 passed, 24 warnings`，无 failed/skipped/xfailed。E-005～007 未改变依赖、租户权限、D-034 语义权威或 WP1 冻结范围；最终组合验收与 merge-tip 复验见 E-20260820-001。
+
+## M6-R WP5 Forecast Eval（未单独升版）
+
+- 状态：覆盖 WP1–WP5 的同一 Grok 4.6 xhigh 会话完成两轮对抗验收与最终整链合入审阅，明确批准 `03d3b85` 从 `4065b12` 快进；该精确代码 tip 已合入并推送 `main`，已合入工作包分支完成清理。
+- 兼容性：沿用 schema v30 与现有依赖；只新增 `evals/forecasting/` synthetic fixture、可复跑 CLI 和测试。生产 API、Agent 目录、LangGraph/intent/prompt、迁移和自动动作均未改变。
+- Eval：十类序列全部使用 rolling-origin；对 test window 做未来扰动不变性检查，数值评分 WAPE/Bias/P80/P95 覆盖与 baseline fallback；库存场景调用公开 planning service。oracle 只在生产调用后进入 scorer，并以实际字段 overlap/unexpected 调用 Gate 审计；存在回测误差时零宽 P80/P95 明确失败。
+- 对抗修复：计划证据 JSON 解析与结构类型失败统一为 `inventory_plan_evidence_invalid`，两个读 API 映射 409；forecast policy 同 `active_from/created_at` 由 `rowid DESC` 确定最新版本。成功响应、schema、依赖、Agent 目录、路由、拓扑和自动动作均不变。
+- 验证：E-20260813-001/002/003/004；最终合入审阅的 Grok 独立全量为 `730 passed, 1 xfailed`（255.95 秒），新增 sqlite 拒绝覆盖 probe 与同戳 rowid mutation；合入后的 Codex 独立全量为 `730 passed, 1 xfailed`（300.74 秒），Eval/静态/台账均通过。开发者与 Grok 证据分开，累计 mutation 均失败后还原。服务器 v30、真实数据、灾备实操、长稳和生产 Gate 仍未豁免。
+
+## M6-R WP4 API / Agent / Admin（未单独升版）
+
+- 状态：WP4 验收代码和后续治理提交均在 `67222d7` 祖先链中，并随 WP5 候选 `03d3b85` 经最终整链批准后快进合入并推送 `main`；原 WP4 工作分支已清理。
+- 兼容性：沿用 schema v30 和既有依赖；九个管理员 API 均为 additive，GET 只读固化证据，需求重建、policy 配置和 forecast run 需显式 POST/PUT。`forecasting` 登记 available 并由注册表 D20 场景覆盖；LangGraph、intent、prompt、既有 API 响应、采购/付款/库存事实写路径不变。
+- Agent / Admin：`get_demand_forecast` / `get_inventory_plan` 经动态目录暴露，只读最新固化 run/plan 并带 run、data hash、库存快照、policy 和质量证据；后台展示历史需求、区间、选定分位库存线、缺货日、建议量、质量和 backtest，只有显式按钮会运行。
+- 验证：E-20260812-007/008 与整链合入证据 E-20260813-004；开发者全量 `722 passed, 1 xfailed`（348.84 秒），WP4 独立验收全量 `722 passed, 1 xfailed`（283.82 秒），整链独立与合入后全量均为 `730 passed, 1 xfailed`。服务器 v30、真实数据、长稳和生产 Gate 不豁免。
+
+## M6-R WP3 Inventory Planning（未单独升版）
+
+- 状态：schema v30 planning policy/plan 与确定性库存计划经对抗修复和独立复验后已合入 `main`；当前未提交修复把 `required_forecast_days=max(lead+review, maximum_stock_days)` 与产品 7/14/30 horizons 做配置/run 联合校验，并阻止 superseded plan 作为 current，见 E-20260813-013。无 schema 升版。
+- 兼容性：v30 仍只新增 `inventory_planning_policies` / `inventory_plans`、索引、复合 tenant/forecast/policy 外键与不可变触发器，v29 可前向迁移且既有表不重建。quantity/quality/risk evidence 在合入 main 前的 v30 定义内补齐，不另占 v31；正式支持路径只有 v29→修正版 v30，旧分支期临时 v30 数据库/备份需从 v29 备份重建。无新依赖、HTTP API、Agent tool、关键词路由或 `forecasting` available 登记。
+- 计算与证据：从 `ForecastRunService.get_run` 和 `InventoryService.list_balances` 的公开投影读取；store+SKU 需求只计算一次；仓级 plan 强制 qty null/withheld。`available=max(0,on_hand-reserved)` 并单列 shortfall；risk 按选定分位缺货日相对 lead/review 分层；forecast degraded/anomaly、inbound day-0、快照混时/陈旧进入 `plan_quality`；service level 仅 0.50/0.80/0.95。
+- 安全边界：结果固定为 `advisory_only`，不会创建采购、付款或库存写入。升级前必须用 v29 程序生成并验证停机备份，升级后恢复业务写入前生成并验证 v30 全量备份；精确 schema 校验会拒绝 v29 `.ypbak`。
+- 验证：E-002/003 为旧 tip 史；E-004 对抗纠偏；E-005 独立复验：WP3 `15`、聚焦 `69`、全量 `705 passed, 1 xfailed`（230.55 秒），三项 P1 mutation 与八项对抗探针通过；合入后验证见 E-20260812-006。
+
+## M6-R WP2 Forecast Engine（未单独升应用版）
+
+- 状态：`forecast-v1` / `forecast-engine-v1`、七种纯 Python 候选、数值需求类型、rolling-origin backtest、baseline fallback、失败候选隔离及 30 日 P50/P80/P95 已通过两份独立验收并合入 main；当前未提交修复以 `forecast-engine-v2` / `forecast-final-selection-v1` 增加 final-only failure 安全重选与失败证据，见 E-20260813-011。历史 v1 run 保持可读，本机候选未发布。
+- 兼容性：沿用 schema v29 已有 `forecast_policies/runs/backtests/points/anomalies`，未新增迁移、依赖、HTTP API、Agent tool、关键词路由、模块 available 登记、库存计划或自动采购/库存写入。`OperationsService.forecast_runs` additive 接入，既有 `forecasting` Demand Fact 服务保持原契约。
+- 策略与读侧：所有候选共享同一批时间 origins；零需求窗口 WAPE/Bias 返回不可比并使用 RMSE；challenger 只有达到固定相对改进阈值才可替换 baseline。模型、阈值、interval levels 与 policy version 同行固化，同版本内容漂移明确拒绝；逐窗失败原因与候选资格可读回。
+- 验证：开发者候选 E-20260811-006；首份独立验收 E-20260811-007；第二份独立验收与缺日/缺货 `None` 序列门禁补强 E-20260811-008；合入 main 证据 E-20260812-001。合入后聚焦 `39 passed`、全量 `690 passed, 1 xfailed`（253.33 秒）。
+
+## M6-R WP1 Demand Fact 数据层（未单独升版）
+
+- 状态：`demand-v1`、schema v29 daily facts、全量/增量重建、水位、回补和质量标记已合入；当前未提交修复新增无 schema 的 `demand-sku-universe-v1`，store-wide 只从公开 window orders 与 tenant/store inventory balances 取 SKU 并集并记录来源/count/digest，见 E-20260813-012。未新增自动采购或库存写入。
+- 兼容性：schema v29 在 v28 基线上仅新增 `demand_daily_facts`、forecast policy/run/backtest/point/anomaly 表、索引与 immutable fact triggers；v28 可前向迁移，既有表不重建。需求事实从 `OrderService.demand_source_orders` 与 `InventoryService.list_balances` 的公开投影读取，未绕过领域服务读取或修改订单/库存表。
+- 口径与证据：`demand-v1` 固定 Asia/Shanghai、已支付且未取消订单行、14 日固定回补窗口；重放同一水位不产生新版本，订单取消/更正产生可追溯的新 fact version。无订单真零、来源覆盖缺失和缺货 true/false/unknown 均用独立结构化值或质量标记表达。
+- 灾备：升级前以 v28 程序创建并验证停机备份；升级后、恢复业务写入前立即创建并验证 v29 全量备份。v29 验证器按精确 schema 拒绝 v28 `.ypbak`；旧归档及匹配程序保留到新的隔离恢复演练完成。
+- 验证：迁移、需求事实、订单/库存关联、M5 Traffic Lab 和既有迁移聚焦回归 `40 passed`；实际反证：改用 UTC 归日、移除取消排除、移除幂等短路分别使跨日、回补、重放断言失败，恢复后复验通过。
 
 ## M5-R WP5 Agent / Admin / Eval（未单独升版）
 
@@ -86,78 +181,30 @@
 - 验证：聚焦 `199 passed / 1 xfailed`，全量 `603 passed / 1 xfailed`，compileall 与 whitespace 通过；冻结 50 例 mock/live gate 均 passed（mock `0.940 / severe 3`；live `0.900 / severe 1`）；但当前 40 条泄漏意图回归总体 `29/40=72.5%`，投诉平衡集 recall `45%`，均不足以重新签署
 - 证据：E-20260807-002；`docs/works/13-feature-m4-customer-service/README.md` D23
 
-## 上一版本
+## 历史候选标签说明
 
-- 版本号：`0.32.0`
-- 发布状态：夜间值守与 SOP 级发布策略本机候选；生产放行阻塞
-- 兼容性说明（0.32.0 增量）：沿用 schema v25，为 `release_policies` 增加 4 个可空列（additive 前向迁移；与 0.29.0 的 `ops_operation_records` 同版本号共存，两组迁移均为幂等追加，从 v24 升级会同时应用）；`assignment()` 返回的 policy 增加 `configured_mode` / `night_watch_active`，`mode` 为生效模式（未配置夜间窗时与原值一致）；策略创建请求新增可选 night / sop_allowlist 字段，旧请求不受影响
-- 最后更新：2026-07-31
-
-## 前一版本
-
-- 版本号：`0.31.0`
-- 发布状态：SSE 流式客服接口本机候选；生产放行阻塞
-- 兼容性说明（0.31.0 增量）：无 schema 变化（沿用 v25）；新增 `POST /v1/chat/stream` 端点与 SSE 事件协议；`ModelGateway` 新增 `stream_generate`，原 `_stream_request` 行为不变；`verify` 与 `persist` 抽为可复用步骤，图内节点改为调用同一实现，编排拓扑与既有非流式 `/v1/chat` 契约零变化
-- 最后更新：2026-07-31
-
-## 更前一版本
-
-- 版本号：`0.30.0`
-- 发布状态：会话 Token 预算与生命周期本机候选；生产放行阻塞
-- 兼容性说明（0.30.0 增量）：无 schema 变化；新增 `MODEL_CONTEXT_LIMIT_TOKENS`、`CONTEXT_BUDGET_RATIO`、`SESSION_IDLE_TIMEOUT_MINUTES` 三个环境变量（均有默认值，未设置时行为等价于按 `session_history_limit` 条数截断的既有语义）；新增 `/v1/chat/sessions*` 四个客户侧端点；context bundle 新增 `recent_history_meta` 段与 `history_window` 证据类型
-- 最后更新：2026-07-31
-
-## 再前一版本
-
-- 版本号：`0.29.0`
-- 发布状态：运营辅助与文案生成模块本机候选；生产放行阻塞
-- 兼容性说明（0.29.0 增量）：schema v25 新增 `ops_operation_records` 表（additive，可从任意历史版本前向迁移）；新增 `/v1/ops-assistant/*` 管理端点；业务模块注册表新增 `ops_assistant` 条目；`simulation-evidence-v1` 契约由 15 项扩展到 16 项
-- 最后更新：2026-07-30
-
-## 历史版本
-
-### `0.27.0`
-- 发布状态：知识与 SOP 灰度发布本机候选；生产放行阻塞
-- 兼容性说明（0.27.0 增量）：无 schema 变化（沿用 v24）；`SopService.resolve_for_session` 在无固定 run 时按灰度分桶可解析候选版本（无灰度时行为不变）；新增 `/v1/admin/sop-versions/{id}/rollouts` 与 `/v1/admin/sop-rollouts*` 端点
-- 最后更新：2026-07-27
-
-## 再前一版本
-
-- 版本号：`0.26.0`
-- 发布状态：知识灰度发布本机候选；生产放行阻塞
-- 兼容性说明（0.26.0 增量）：schema v24 新增 `staged_rollouts` 表（additive，可从任意历史版本前向迁移）；`KnowledgeBase.retrieve` 新增可选 `rollout_unit`（默认 None 时行为与 0.25.0 完全一致）；知识审批/退役/回滚既有 API 不变，新增 `/v1/admin/knowledge/{id}/rollouts` 与 `/v1/admin/knowledge-rollouts*` 管理端点
-- 最后更新：2026-07-27
-
-## 前一版本
-
-- 版本号：`0.25.0`
-- 发布状态：统一渠道会话与多消息类型信封本机候选；生产放行阻塞
-- 兼容性说明（0.25.0 增量）：schema v23 不变，无迁移；`InboundEnvelope` 新增 `message_kind` 字段（默认 `text`，向后兼容），适配器协议新增 `message_kind()`；淘宝奇门非文本 contentType 由 400 拒收改为记录 + 脱敏占位符（文本消息行为不变），运行时对不可读类型直接确权转人工并以 `unsupported_message_kind` 标记任务；mockchat 载荷 `text` 字段仅文本类型必填。API、outbox、草稿、归属契约不变
-- 最后更新：2026-07-27
-
-## 上一版本
-
-- 版本号：`0.24.0`
-- 发布状态：通用渠道适配器 SDK 本机候选；生产放行阻塞
-- 兼容性说明：Python 3.11+、单机 SQLite schema v23 不变，无迁移；新增 `channel_sdk` 包（契约版本 `1.0.0`）：标准入站信封、发送命令/回执、错误分类、能力与限流声明、共享入站落库/草稿/归属实现和适配器注册表。淘宝行为兼容：奇门验签/事件/任务事务、草稿、归属、outbox 契约与既有 API 不变，仅错误对象新增 `kind` 分类；`ChannelAgentRuntime` 改为按 platform 经注册表路由（淘宝任务行为不变）；outbox claim 增加平台隔离（无平台声明的旧实例行为不变）；新增只读 `GET /v1/channels/adapters`；mockchat 模拟渠道默认关闭，仅显式 `MOCKCHAT_ENABLED=true` 且配置密钥后可用。营销/利润、后台、顾客直测边界与 0.23.0 相同
-- 最后更新：2026-07-26
+`0.31.0`、`0.32.0`、`0.33.0` 曾用于合并过程中的内部候选编号，但没有同步修改
+`pyproject.toml` 和包 `__version__`，因此不是当前运行时包版本。其功能与证据继续保留在下方
+历史表及对应功能台账中；后续发布不得只改本文，必须在同一变更中同步两个运行时权威点。
 
 ## 下一版本计划
 
-- 目标版本：`0.26.0`（候选）
-- 计划内容：首个客户脱敏多轮标注集与真实模型基线、客服主管组织/周期及节假日班次/技能/容量和队列/SLA 校准、客户同款标注与分品类阈值、合法竞品/口碑源、24 小时渠道与派单任务长稳、强杀/断电/磁盘/锁/时钟故障演练、异机恢复与设备密钥托管、真实业务工具读回/补偿、语义 VOC 和真实渠道 shadow/assist
-- 发布条件：真实或脱敏客户数据回归通过；长稳、异机恢复、设备安全和平台 Gate 有证据；业务 RPO/RTO 经签收；真实发送可停止、核对、补偿和审计
+- 目标版本：待发布负责人确认。不得沿用已经发布过的 `0.26.0`，也不得把 M7-R～M10-R
+  里程碑编号直接当成包版本。
+- 计划内容：先把 main 上 0.30.0 之后的已合入能力、兼容性和生产阻塞整理成一次明确发布
+  范围；M7-R～M10-R 仍是产品开发里程碑，只有实际实现并达到发布 Gate 的部分才进入版本。
+- 发布条件：在同一提交中更新 `pyproject.toml`、`src/ecommerce_agent/__init__.py` 和本文；
+  完成升级/回退说明、全量测试、灾备兼容和适用生产 Gate 后，才能声明新运行时版本。
 
 ## 版本历史
 
 | 版本 | 状态 | 主要变更 | 验证证据 |
 |---|---|---|---|
-| `0.32.0` | 当前本机候选 | schema v25 夜间值守时间窗/夜间模式与 SOP 白名单；assignment 生效模式；mockchat 窗口内自动、窗口外草稿端到端 | E-20260727-005：6 项专项 + v24→v25 迁移 + 84 项发布/渠道/迁移/灾备回归 |
-| `0.31.0` | 本机候选 | SSE 流式客服接口；两段式生成保持拓扑零改动；断连重试复用既有幂等键 | E-20260731-002：流式与服务层专项、编排/网关/接口回归 |
-| `0.30.0` | 本机候选 | Token 预算截断替代条数截断；会话 CRUD 四端点与游标分页；空闲超时独立配置 | E-20260731-001：预算/会话/超时专项 16 项、回归 40 项 |
-| `0.29.0` | 本机候选 | 运营辅助与文案生成模块；schema v25；D16 虚拟店铺场景 | E-20260730-001：全量 313 通过，含门禁双反证 |
-| `0.33.0` | 当前本机候选 | 工作台：适配器能力面板、知识/SOP 灰度状态面板、夜间值守与 SOP 白名单策略创建/展示 | E-20260727-006：后台 5 项测试、页面单脚本 JS 解析、浏览器渲染检查 |
-| `0.29.0` | 历史本机候选 | schema v25 夜间值守时间窗/夜间模式与 SOP 白名单；assignment 生效模式；mockchat 窗口内自动、窗口外草稿端到端 | E-20260727-005：6 项专项 + v24→v25 迁移 + 84 项发布/渠道/迁移/灾备回归 |
+| `0.33.0` | 历史内部候选标签；未升包版本 | 工作台：适配器能力面板、知识/SOP 灰度状态面板、夜间值守与 SOP 白名单策略创建/展示 | E-20260727-006：后台 5 项测试、页面单脚本 JS 解析、浏览器渲染检查 |
+| `0.32.0` | 历史内部候选标签；未升包版本 | schema v25 夜间值守时间窗/夜间模式与 SOP 白名单；assignment 生效模式；mockchat 窗口内自动、窗口外草稿端到端 | E-20260727-005：6 项专项 + v24→v25 迁移 + 84 项发布/渠道/迁移/灾备回归 |
+| `0.31.0` | 历史内部候选标签；未升包版本 | SSE 流式客服接口；两段式生成保持拓扑零改动；断连重试复用既有幂等键 | E-20260731-002：流式与服务层专项、编排/网关/接口回归 |
+| `0.30.0` | 当前运行时包版本；生产放行阻塞 | Token 预算截断替代条数截断；会话 CRUD 四端点与游标分页；空闲超时独立配置；后续 main 增量尚未升包 | E-20260731-001；`pyproject.toml` 与包 `__version__` |
+| `0.29.0` | 历史本机候选 | 运营辅助与文案生成模块；schema v25；D16 虚拟店铺场景 | E-20260730-001：全量 313 通过，含门禁双反证 |
 | `0.28.0` | 历史本机候选 | `product_advisor` 商品实体识别/推荐/对比；稳定版本化证据 ID 进入 bundle 与 evidence；店铺/租户隔离 | E-20260727-004：4 项专项、36 项上下文/Agent/图/渠道回归 |
 | `0.27.0` | 历史本机候选 | SOP 渠道灰度：已批准候选按会话分桶解析并被 run 固定；原子完成与一步回滚；管理 API | E-20260727-003：3 项灰度专项、39 项治理/SOP/图回归 |
 | `0.26.0` | 历史本机候选 | schema v24 通用 `staged_rollouts`；知识灰度 begin/调量/complete/rollback 生命周期；检索按会话稳定分桶仲裁 baseline/candidate；无分桶单元路径固定基线；管理 API | E-20260727-002：18 项灰度/迁移测试、43 项治理/检索/Agent/灾备回归、chat 会话分桶一致性 |
@@ -166,7 +213,7 @@
 | `0.23.0` | 历史本机候选 | schema v23 版本化营销日指标、内容草稿有限事实检查、费用与结算单；提供投放诊断、管理利润估算、差异任务人工流转、两个 Agent 只读工具、控制台工作台和 D14/D15 真实输入输出 | E-20260723-005：15/15 虚拟场景、营销/财务 API 回归、后台/API 定向 10 项测试、页面 JS 解析 |
 | `0.22.6` | 历史本机候选 | 约束后台内容区、概览内容流、表格、会话、消息和测试结果的尺寸与内部滚动；390px 导航保持滑动且隐藏原生滚动条 | E-20260723-004：后台/API 定向 7 项测试、桌面/390px 浏览器与 console 0 error/warning |
 | `0.22.5` | 历史本机候选 | GLM Coding Plan 通过标准 Chat Completions 非流式调用接入原后台顾客直测；`AgentDecision` 兼容空容器 null，其他无效结构仍拒绝 | E-20260723-003：23 项定向测试、226 项全量测试、健康检查、原后台保修/发货真实模型回复与审计轨迹 |
-| `0.22.4` | 当前本地候选 | 原后台智能客服对话测试改走仅回环、默认关闭的本机测试 API；移除客户端 ID/主体/密钥输入，预置店铺上下文，显示实际回答、风险、接管、会话/追踪和来源；会话固定归入 simulation，正式 `/v1/chat` 鉴权未改变 | E-20260723-002：223 tests、JS、后台浏览器保修案例真实发送、无客户端密钥控件 |
+| `0.22.4` | 历史本地候选 | 原后台智能客服对话测试改走仅回环、默认关闭的本机测试 API；移除客户端 ID/主体/密钥输入，预置店铺上下文，显示实际回答、风险、接管、会话/追踪和来源；会话固定归入 simulation，正式 `/v1/chat` 鉴权未改变 | E-20260723-002：223 tests、JS、后台浏览器保修案例真实发送、无客户端密钥控件 |
 | `0.22.3` | 历史本地候选 | 默认关闭、仅回环的独立顾客测试页面/API；五个静态案例与自定义顾客问题复用实际客服链路；实际回答、来源、风险、转人工和原始 JSON 可见；会话固定归入 simulation，默认运营视图不受影响 | E-20260723-001：223 tests、compileall/JS、health/ready、HTTP 5 案例接口和真实对话、浏览器无 console error/warning |
 | `0.22.2` | 历史本地候选 | schema v22 会话来源分类，后台默认运营数据隔离，智能客服/人工任务/派单范围切换，来源标签、Mock 状态和决策详情，场景验收保持真实输入输出 | E-20260722-011：221 tests、20/20 安全评测、HTTP 场景 13/13、默认运营 0 会话/消息/人工任务、模拟 17 会话/34 消息/13 人工任务、Edge 页面通过 |
 | `0.22.1` | 历史版本 | `simulation-evidence-v1` 逐场景输入/预期/断言/完整输出，兼容旧 detail；后台手动运行、筛选、模块覆盖和响应式证据明细 | E-20260722-009：218 tests、源码 86% branch coverage、20/20 安全评测、真实 HTTP 13/13、1280/390px 浏览器和运行完整性 |
